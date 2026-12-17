@@ -268,7 +268,8 @@ fn app_version(app: AppHandle) -> String { app.package_info().version.to_string(
 #[tauri::command]
 async fn check_update(app: AppHandle, pending: tauri::State<'_, PendingUpdate>) -> Cmd<UpdateInfo> {
     use tauri_plugin_updater::UpdaterExt;
-    let found = app.updater().map_err(|e| e.to_string())?.check().await
+    // A stalled connection fails after 5 minutes instead of leaving "Installing" up forever.
+    let found = app.updater_builder().timeout(std::time::Duration::from_secs(300)).build().map_err(|e| e.to_string())?.check().await
         .map_err(|e| format!("couldn't check for updates: {e}"))?;
     let info = UpdateInfo {
         current: app.package_info().version.to_string(),
@@ -298,8 +299,15 @@ async fn install_update(app: AppHandle, pending: tauri::State<'_, PendingUpdate>
 async fn update_selftest(app: AppHandle) -> Cmd<String> {
     if !cfg!(feature = "e2e") { return Err("test builds only".into()); }
     use tauri_plugin_updater::UpdaterExt;
+    use std::io::Write;
+    let log = std::env::temp_dir().join("aqwc-update-selftest.log");
+    let mut f = std::fs::File::create(&log).map_err(|e| e.to_string())?;
+    let t = std::time::Instant::now();
+    let _ = writeln!(f, "{:.2}s checking", t.elapsed().as_secs_f32());
     let Some(u) = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())? else { return Ok("up to date".into()) };
-    let bytes = u.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    let _ = writeln!(f, "{:.2}s found {} at {}", t.elapsed().as_secs_f32(), u.version, u.download_url);
+    let mut got = 0usize;
+    let bytes = u.download(|n, total| { got += n; let _ = writeln!(f, "{:.2}s {got} of {total:?}", t.elapsed().as_secs_f32()); }, || {}).await.map_err(|e| e.to_string())?;
     Ok(format!("{} -> {}: {} bytes, signature ok", app.package_info().version, u.version, bytes.len()))
 }
 
