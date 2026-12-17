@@ -1,0 +1,14 @@
+# Tool state and local settings
+.claude/
+.impeccable/
+aqw-overlay/.impeccable/
+
+# The copy of the extension loaded in the browser; the source is aqw-overlay/extension/
+/extension/
+
+# Never commit signing keys
+*.key
+*.key.pub
+
+# Build output (installers are published as GitHub releases); see also aqw-overlay/.gitignore
+aqw-overlay/build/

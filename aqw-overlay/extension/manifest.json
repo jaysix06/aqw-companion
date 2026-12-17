@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "AQW Companion Sync",
+  "version": "0.1.5",
+  "description": "Sends the inventory your AQW Account Manager page shows to the AQW Companion app on this PC, only when you click Sync.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://account.aq.com/*", "http://127.0.0.1:47821/*"],
+  "action": { "default_title": "AQW Companion Sync", "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://account.aq.com/*"],
+      "js": ["capture.js"], "run_at": "document_start", "world": "MAIN"
+    },
+    {
+      "matches": ["https://account.aq.com/*"],
+      "js": ["bridge.js"], "run_at": "document_start"
+    }
+  ]
+}

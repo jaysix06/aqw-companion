@@ -1,0 +1,12 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Icon sheet</title>
+<style>body{margin:0;padding:20px;background:#2E2F30;font:14px Arial;color:#ddd}
+.g{display:grid;grid-template-columns:repeat(9,auto);gap:10px;justify-content:start;margin-bottom:22px}
+.t{width:54px;height:54px;border-radius:7px;background:#1C1C1C;border:1px solid #3C3C3C;display:grid;place-items:center}
+.t img{width:40px;height:40px;image-rendering:pixelated}
+.big img{width:80px;height:80px}.big .t{width:96px;height:96px}
+p{margin:0 0 8px}</style></head><body>
+<p>40px (2x), as in the rows and side column</p><div class="g" id="a"></div>
+<p>80px (4x), for checking pixels</p><div class="g big" id="b"></div>
+<script>const n=['bag','class','weapon','helm','cape','guide','wiki','boss','builds','sync','burst','crystal','doom','shield','cog','star','potion'];
+for(const id of ['a','b'])document.getElementById(id).innerHTML=n.map(x=>`<div class="t" title="${x}"><img src="icons/${x}.svg" alt="${x}"></div>`).join('');</script>
+</body></html>
