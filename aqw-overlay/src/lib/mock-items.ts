@@ -1,5 +1,5 @@
 // Browser-preview stand-in for the item commands. Never used inside the app.
-import type { Brief, ItemSources, ItemTree, Node, Tracked } from './items';
+import type { Brief, ItemSources, ItemTree, Node, Source, Tracked } from './items';
 
 let tracked: Tracked[] = new URLSearchParams(location.search).has('farm')
   ? [{ slug: '/void-aura', item_id: 2, name: 'Void Aura', target: 800, have: 320, for_item: 'Necrotic Sword of Doom (Sword)', added: '2026-12-17' }]
@@ -7,7 +7,15 @@ let tracked: Tracked[] = new URLSearchParams(location.search).has('farm')
 
 const sf = { map: 'Shadowfall', join: '/join shadowfall' };
 const yulgar = { map: "Yulgar's Inn", join: '/join yulgar' };
+const src = (kind: Source['kind'], name: string, map: string | null, join: string | null, from_wiki = false): Source =>
+  ({ kind, name, slug: '/' + name.toLowerCase().replace(/\W+/g, '-'), map, join, qty: 1, daily: false, random: false, needs: [], from_wiki });
 const sources: Record<number, ItemSources> = {
+  13943: { wiki: 'saved', sources: [src('merge', 'DragonSoul Shinobi (Shop)', 'Shadow Fortress', '/join shadowfortress')] },
+  24858: { wiki: 'saved', sources: [src('map', 'Imperial Chunin Shop', 'Dragon Koiz', '/join dragonkoiz', true)] },
+  13708: { wiki: 'saved', sources: [src('drop', 'Ektorax', 'Ecto Cave', '/join ectocave')] },
+  23037: { wiki: 'saved', sources: [src('map', 'Hashashin Shop', "Yulgar's Inn", '/join yulgar', true)] },
+  41945: { wiki: 'saved', sources: [src('quest', 'Thief of Hours', 'The Span', '/join thespan', true), src('map', 'Span Shop', 'The Span', '/join thespan', true), src('drop', 'Time Thief', 'Timespace', '/join timespace')] },
+  46477: { wiki: 'saved', sources: [src('quest', 'Embracing Darkness', 'Dark Ally', '/join darkally')] },
   1: { wiki: 'saved', sources: [
     { kind: 'merge', name: "Yulgar's Dual Wield Drop Off", slug: '/yulgar-s-dual-wield-drop-off', ...yulgar, qty: 1, daily: false, random: false, from_wiki: false,
       needs: [{ name: "Necrotic Sword's Blade", slug: '/necrotic-sword-s-blade', qty: 1, dropped_by: [], item_id: 3 }, { name: 'Void Aura', slug: '/void-aura', qty: 800, dropped_by: [], item_id: 2 },
@@ -39,7 +47,8 @@ export async function answer(cmd: string, a: Record<string, unknown> = {}): Prom
   await new Promise(r => setTimeout(r, 100));
   const id = Number(a.id);
   switch (cmd) {
-    case 'item_sources': return sources[id] ?? { wiki: 'missing', sources: [{ kind: 'shop', name: 'Sold for gold', slug: null, map: null, join: null, qty: 1, daily: false, random: false, needs: [], from_wiki: false }] };
+    case 'item_sources': if (a.wiki === false) return { ...(sources[id] ?? { sources: [] }), wiki: 'later', sources: (sources[id]?.sources ?? []).filter(s => !s.from_wiki) };
+      return sources[id] ?? { wiki: 'missing', sources: [{ kind: 'shop', name: 'Sold for gold', slug: null, map: null, join: null, qty: 1, daily: false, random: false, needs: [], from_wiki: false }] };
     case 'item_tree': return trees[id] ?? { tree: { ...leaf('Item', 1, '', id), children: [] }, leaves: [] };
     case 'item_briefs': return (a.ids as number[]).map((i): Brief => ({ id: i, how: i === 2 ? 'Glimpse Into The Dark (Daily)' : null, ...sf }));
     case 'tracked_items': return tracked;

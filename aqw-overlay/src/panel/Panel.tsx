@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { CloseX, copyText, Icon, ItemIcon, Vines } from '../lib/ui';
 import { hideSelf, hotkeyStatus, startDrag, useShared, type HotkeyStatus } from '../lib/host';
-import { count, niceDate } from '../lib/data';
+import { count, data, niceDate, onQuestRead, onWikiLink } from '../lib/data';
 import { useDataStatus } from './useData';
-import { Wiki } from './Wiki';
+import { Wiki, type WikiOpen } from './Wiki';
 import { useGuides } from '../lib/guides';
 import { BossesPage, bossTabs, ClassesPage, classTabs } from './GuidePages';
 import { ItemsPage } from './Items';
@@ -42,6 +42,7 @@ export function Panel() {
   const [keys, setKeys] = useState<HotkeyStatus[]>([]);
   const [queries, setQueries] = useState<Partial<Record<Page, string>>>({});
   const [wikiTabs, setWikiTabs] = useState<[string, number?][]>([['Search'], ['Saved', 0]]);
+  const [wikiLink, setWikiLink] = useState<WikiOpen | null>(null);
   const [itemTabs, setItemTabs] = useState<[string, number?][]>([['Farming list', 0], ['Search']]);
   const farm = useFarm();
   const gear = useGear();
@@ -77,6 +78,23 @@ export function Panel() {
   const step = (d: number) => setView(v => (v + d + tabs[page].length) % tabs[page].length);
 
   useEffect(() => { hotkeyStatus().then(setKeys).catch(() => {}); }, []);
+  // A wiki address from the game (or the app's start) opens here, on the Wiki page.
+  useEffect(() => {
+    const show = (url: string) => data.openLink(url).then(t => {
+      if (!t) return;
+      setPage('wiki');
+      if (t.query) setQueries(q => ({ ...q, wiki: t.query! }));
+      setWikiLink({ ...t, message: null, at: Date.now() });
+    }).catch(() => {});
+    data.takeLink().then(u => { if (u) show(u); }).catch(() => {});
+    return onWikiLink(url => { data.takeLink().catch(() => {}); show(url); });
+  }, []);
+  // Ctrl+Shift+Q read the game's quest window: open that quest, or search for its title.
+  useEffect(() => onQuestRead(r => {
+    setPage('wiki');
+    if (r.query) setQueries(q => ({ ...q, wiki: r.query! }));
+    setWikiLink({ hit: r.hit, query: r.query, message: r.message, at: Date.now() });
+  }), []);
   // The card's "Add timers" opens a page here.
   const [goto] = useShared<{ page: Page; view: number; at: number } | null>('goto', null);
   const seenGoto = useRef(goto?.at ?? 0);
@@ -125,7 +143,7 @@ export function Panel() {
 
             {page === 'items' && <ItemsPage query={queries.items ?? ''} view={view} setView={setView} setTabs={setItemTabs} d={d} farm={farm} gear={gear} />}
 
-            {page === 'wiki' && <Wiki query={queries.wiki ?? ''} view={view} setView={setView} setTabs={setWikiTabs} d={d} />}
+            {page === 'wiki' && <Wiki query={queries.wiki ?? ''} setQuery={v => setQuery('wiki', v)} view={view} setView={setView} setTabs={setWikiTabs} d={d} link={wikiLink} />}
 
             {page === 'builds' && <BuildsPage g={g} b={b} gear={gear} cls={cls} setCls={setClassKey} owned={owned} query={queries.builds ?? ''} setQuery={v => setQuery('builds', v)}
               view={view} setView={setView} openClass={openClass} openBoss={openBoss} openItem={openItem} goSync={() => go('sync')} />}

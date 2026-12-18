@@ -59,8 +59,8 @@ function Setup({ gear }: { gear: Gear }) {
       <h3 className="sec">With the browser extension</h3>
       <ul className="rows">
         <Row icon="sync" name={<>Get the extension<span className="line2">{folder
-          ? <>Saved to {folder}. In Chrome or Edge, open the extensions page, turn on Developer mode, click Load unpacked and pick that folder.</>
-          : 'For Chrome or Edge. Saves it to Documents\\AQW Companion\\extension and opens the folder.'}</span></>}>
+          ? <>Saved to {folder}. In Chrome or Edge, open the extensions page, turn on Developer mode, click Load unpacked and pick that folder. Already loaded? Click reload on AQW Companion Sync there.</>
+          : 'For Chrome or Edge. Saves it to Documents\\AQW Companion\\extension and opens the folder. Get it again after an app update.'}</span></>}>
           <button className="btn" onClick={getExtension}>{folder ? 'Show again' : 'Get extension'}</button></Row>
         <Row icon="cog" name={<>Pairing code<span className="line2">Paste it into the extension once. It only lets the extension talk to this app.</span></>}>
           <span className="code">{s.code}</span>
@@ -68,8 +68,9 @@ function Setup({ gear }: { gear: Gear }) {
           <button className="btn" title="Make a new code; the extension will need the new one" onClick={async () => { await gearApi.newCode(); gear.load(); }}>New</button></Row>
         <Row icon="guide" name={<>Then sync<span className="line2">Open your Inventory page, sign in there yourself, wait for your items to show, then click Sync in the extension.</span></>}>
           <button className="btn" onClick={e => copyText(e.currentTarget, INVENTORY)}>Copy page link</button></Row>
+        <Row icon="wiki" name={<>Wiki links from the game<span className="line2">When the game opens an AQW Wiki page, the extension shows it on the Wiki page here and closes the tab. The game opens links in your default browser, so that's the one that needs the extension. Turn it off in the extension's popup.</span></>} />
         <Row icon={s.receiver ? 'doom' : 'burst'} name={<>{s.receiver ? "The extension can't reach the app" : 'Ready for the extension'}
-          <span className="line2">{s.receiver ?? `Listening on this PC only, at 127.0.0.1:${s.port}. Nothing is sent until you click Sync.`}</span></>} />
+          <span className="line2">{s.receiver ?? `Listening on this PC only, at 127.0.0.1:${s.port}. Your inventory is sent only when you click Sync.`}</span></>} />
       </ul>
 
       <h3 className="sec">From a file</h3>

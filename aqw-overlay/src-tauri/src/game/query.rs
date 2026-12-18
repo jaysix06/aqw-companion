@@ -143,7 +143,7 @@ pub fn location(conn: &Connection, id: i64) -> rusqlite::Result<Option<LocationD
 /// The first search hit for an exact wiki slug, used when a wiki link is followed.
 pub fn by_slug(conn: &Connection, slug: &str) -> rusqlite::Result<Option<Hit>> {
     conn.query_row(
-        "SELECT kind, ref, name, detail, slug FROM search WHERE slug = ?1 ORDER BY kind = 'quest' LIMIT 1",
+        "SELECT kind, ref, name, detail, slug FROM search WHERE slug = ?1 ORDER BY kind = 'quest' AND detail <> 'Quest page' LIMIT 1",
         [slug],
         |r| Ok(Hit { kind: r.get(0)?, id: r.get(1)?, name: r.get(2)?, detail: r.get(3)?, slug: r.get(4)? }),
     ).optional()

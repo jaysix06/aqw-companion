@@ -15,6 +15,13 @@ type Res<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 
 pub const PORT: u16 = 47821;
+
+/// The receiver's port. Test builds can move it (AQWC_PORT) so they run beside the real app.
+pub fn port() -> u16 {
+    #[cfg(feature = "e2e")]
+    if let Some(p) = std::env::var("AQWC_PORT").ok().and_then(|p| p.parse().ok()) { return p; }
+    PORT
+}
 const MAX_ITEMS: usize = 50_000;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -270,7 +277,7 @@ impl Gear {
             total, bank, kinds,
             reported_total: Self::meta(&c, "reported_total").and_then(|s| s.parse().ok()),
             code: Self::meta(&c, "code").unwrap_or_default(),
-            port: PORT,
+            port: port(),
             receiver: self.receiver.lock().ok().and_then(|r| r.clone()),
         })
     }
@@ -305,7 +312,8 @@ pub fn check(origin: Option<&str>, host: Option<&str>, code: Option<&str>, want_
     // Only a browser extension (not a web page) may talk to the receiver, and only by this PC's own address.
     let ext = origin.is_some_and(|o| o.starts_with("chrome-extension://") || o.starts_with("moz-extension://"));
     if !ext { return Err((403, Reply::no("Only the AQW Companion browser extension can send gear here."))); }
-    let local = host.is_some_and(|h| h == format!("127.0.0.1:{PORT}") || h == format!("localhost:{PORT}"));
+    let p = port();
+    let local = host.is_some_and(|h| h == format!("127.0.0.1:{p}") || h == format!("localhost:{p}"));
     if !local { return Err((403, Reply::no("Wrong address."))); }
     if !code.is_some_and(|c| same_code(c, want_code)) {
         return Err((401, Reply::no("The pairing code doesn't match. Copy it again from the app's Sync page.")));

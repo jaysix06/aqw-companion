@@ -4,7 +4,7 @@ A side card and panel that sit beside AdventureQuest Worlds while you play. The 
 fighting, your class's skill combo and gear setup, and countdowns for boss attacks. The panel holds the full guides,
 an offline wiki, where to get items, and builds ranked from gear you own.
 
-It never reads the game's screen, memory or network traffic, never presses keys and never plays for you.
+It never reads the game's memory or network traffic, never presses keys and never plays for you. It looks at the game's screen only when you press the quest hotkey: one snapshot, read on this PC and thrown away.
 
 ## Install
 
@@ -33,6 +33,9 @@ Both downloads happen only when you click them. Click **Update** on the same row
 - Pick your class and strategy from the two dropdowns; the card shows the combo and the gear setup.
 - **Ctrl+Shift+S** starts or stops the fight timer.
 - **Ctrl+Shift+R** re-syncs: press it the moment a boss attack lands, and the attack timers line up with it.
+- **Ctrl+Shift+Q** looks up the quest you have open in the game. It takes one snapshot of the game window, reads the
+  quest's title and required items with Windows' own text recognition, and opens that quest in the panel: its map with a
+  /join button, and where to get each item. The snapshot is read on your PC and thrown away.
   If the boss has no timers, it restarts the fight clock.
 - The red X hides the card. Bring it back from the tray icon (**Show card**).
 

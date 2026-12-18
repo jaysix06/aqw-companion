@@ -40,6 +40,11 @@ export function Pop({ open, onClose, top, children, label }: { open: boolean; on
 }
 
 /** Copy text to the clipboard and briefly show "Copied" on the button. */
+/** Something is on its way: three gold pixels stepping in turn, and what's being fetched. */
+export function Loading({ text, className }: { text: string; className?: string }) {
+  return <p className={'loading' + (className ? ' ' + className : '')} role="status"><span className="px" aria-hidden="true"><i /><i /><i /></span>{text}</p>;
+}
+
 export function copyText(btn: HTMLButtonElement, text: string) {
   navigator.clipboard?.writeText(text).catch(() => {});
   // A /join copied from the app tells the card which room you're heading to (see Card).

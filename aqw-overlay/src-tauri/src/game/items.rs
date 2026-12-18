@@ -50,7 +50,7 @@ fn map_by(conn: &Connection, slug: Option<&str>, name: Option<&str>) -> R<Option
 }
 
 /// Maps where a monster appears, by its wiki slug or its exact name.
-fn monster_maps(conn: &Connection, slug: Option<&str>, name: &str) -> R<Vec<(String, Option<String>)>> {
+pub(crate) fn monster_maps(conn: &Connection, slug: Option<&str>, name: &str) -> R<Vec<(String, Option<String>)>> {
     let by_slug = slug.map(|s| format!("%\"slug\":\"{s}\"%")).unwrap_or_default();
     let by_name = format!("%\"name\":\"{}\"%", name.replace('"', ""));
     let mut st = conn.prepare_cached(
@@ -299,21 +299,33 @@ fn wiki_drops(conn: &Connection, links: &[(String, String)], out: &mut Vec<Sourc
 pub fn wiki_sources(conn: &Connection, html: &str) -> R<Vec<Source>> {
     let (locations, price) = page_lists(html);
     let mut out = Vec::new();
-    for e in locations.iter().flat_map(|e| std::iter::once(e).chain(e.nested.iter())) {
-        if e.links.is_empty() { continue; }
-        // "Shop - Map" or just "Map": the last link that is a known map gives the /join.
-        let mut place = None;
+    // "Shop - Map" or just "Map": the last link that is a known map gives the /join.
+    let place_of = |e: &Entry| -> R<Option<(String, Option<String>)>> {
         for (slug, text) in e.links.iter().rev() {
-            if let Some(m) = map_by(conn, Some(slug), Some(text))? { place = Some(m); break; }
+            if let Some(m) = map_by(conn, Some(slug), Some(text))? { return Ok(Some(m)); }
         }
-        let first = &e.links[0];
-        let only_map = e.links.len() == 1 && place.is_some();
+        Ok(None)
+    };
+    // `shop` is the line above a nested list of maps, like "Legendary Suggestion Shop" over each map it's in.
+    let row = |e: &Entry, place: Option<(String, Option<String>)>, shop: Option<&(String, String)>| -> Source {
+        let first = shop.unwrap_or(&e.links[0]);
+        let only_map = shop.is_none() && e.links.len() == 1 && place.is_some();
         let mut s = Source::new("map", if only_map { place.as_ref().unwrap().0.clone() } else { first.1.clone() });
         s.slug = Some(first.0.clone());
         s.map = place.as_ref().map(|p| p.0.clone());
         s.join = place.and_then(|p| p.1);
         s.from_wiki = true;
-        out.push(s);
+        s
+    };
+    for e in &locations {
+        let place = if e.links.is_empty() { None } else { place_of(e)? };
+        let shop = (place.is_none() && !e.nested.is_empty()).then(|| e.links.first()).flatten();
+        if !e.links.is_empty() && (shop.is_none() || e.nested.iter().all(|n| n.links.is_empty())) { out.push(row(e, place, None)); }
+        for n in e.nested.iter().filter(|n| !n.links.is_empty()) {
+            let p = place_of(n)?;
+            // A nested map under a shop keeps the shop's name; anything else stands alone.
+            if p.is_some() && n.links.len() == 1 { out.push(row(n, p, shop)); } else { out.push(row(n, p, None)); }
+        }
     }
     for e in &price {
         let lower = e.text.to_lowercase();

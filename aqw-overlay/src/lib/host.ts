@@ -28,6 +28,7 @@ export async function hotkeyStatus(): Promise<HotkeyStatus[]> {
     { keys: 'Ctrl+Shift+S', action: 'Start or stop the fight timer', ok: true },
     { keys: 'Ctrl+Shift+R', action: 'Re-sync boss timers when an attack lands', ok: true },
     { keys: 'Ctrl+Shift+A', action: 'Open or close this panel', ok: true },
+    { keys: 'Ctrl+Shift+Q', action: 'Look up the quest open in the game (reads the game window once)', ok: true },
   ];
   return invoke<HotkeyStatus[]>('hotkey_status');
 }

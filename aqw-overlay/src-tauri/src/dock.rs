@@ -54,6 +54,12 @@ pub fn choose<'a>(list: &'a [GameWindow], s: &Settings) -> Option<&'a GameWindow
     list.iter().filter(|w| score(w) > 0).max_by_key(|w| score(w))
 }
 
+/// The game window's frame: the one you picked or docking follows, else the likeliest game.
+pub fn game_rect(s: &Settings) -> Option<Rect> {
+    let list = windows();
+    choose(&list, s).and_then(|w| win::rect(w.id))
+}
+
 /// Where the card goes: just right of the game's right edge, top edges level. When the
 /// screen has no room there (a maximized game), inside the game's right edge instead.
 /// Always kept within the screen's work area.

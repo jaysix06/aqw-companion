@@ -10,7 +10,7 @@ use std::{
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
-use crate::game::{builds, import, items, query, wiki_clean};
+use crate::game::{builds, cards, import, items, query, wiki_clean};
 
 const DATASET_URL: &str = "https://raw.githubusercontent.com/R41CY/AQWikiTools/main/data/";
 const MAX_FILE: usize = 80 * 1024 * 1024;
@@ -129,11 +129,14 @@ impl Store {
 
     /// Ways to get an item: the dataset's, plus what its wiki page lists. The page is
     /// the saved copy when there is one; otherwise it's fetched (and saved) now.
-    pub async fn item_sources(&self, id: i64) -> Res<ItemSources> {
+    /// Where to get an item. With `wiki` false, only what's in the downloaded data (instant);
+    /// with it, the item's wiki page adds what the data lacks (fetched the first time).
+    pub async fn item_sources(&self, id: i64, wiki: bool) -> Res<ItemSources> {
         let (data, slug) = self.with_data(|c| {
             let slug: String = c.query_row("SELECT slug FROM items WHERE id = ?1", [id], |r| r.get(0))?;
             Ok((items::sources(c, id)?, slug))
         })?;
+        if !wiki { return Ok(ItemSources { sources: items::combine(data, vec![]), wiki: "later" }); }
         let (wiki, page) = match self.wiki_page(&slug, false).await {
             Ok(p) => {
                 let w = self.with_data(|c| items::wiki_sources(c, &p.html))?;
@@ -172,6 +175,21 @@ impl Store {
     pub fn by_slug(&self, slug: &str) -> Res<Option<query::Hit>> {
         let slug = import::norm_slug(slug);
         self.with_data(|c| query::by_slug(c, &slug))
+    }
+    pub fn quest_card(&self, id: i64) -> Res<Option<cards::QuestCard>> { self.with_data(|c| cards::quest(c, id)) }
+    pub fn quest_page(&self, slug: &str) -> Res<Option<cards::QuestPage>> {
+        let slug = import::norm_slug(slug);
+        self.with_data(|c| cards::quest_page(c, &slug))
+    }
+    /// The quest a quest window shows, from text read off the screen.
+    pub fn read_quest(&self, lines: &[crate::game::quest_read::Text]) -> Res<crate::game::quest_read::QuestRead> {
+        self.with_data(|c| crate::game::quest_read::find(c, lines))
+    }
+    pub fn map_card(&self, id: i64) -> Res<Option<cards::MapCard>> { self.with_data(|c| cards::map(c, id)) }
+    /// Where an AQW Wiki address leads; None for any other address.
+    pub fn open_link(&self, url: &str) -> Res<Option<cards::LinkTarget>> {
+        let Some(link) = cards::wiki_link(url) else { return Ok(None) };
+        self.with_data(|c| cards::resolve(c, &link)).map(Some)
     }
 
     /// Download the dataset, build a new database beside the old one, then swap it in.
@@ -232,6 +250,9 @@ impl Store {
 
         // One request at a time, at most one a second, to be gentle with the wiki.
         let mut last = self.last_fetch.lock().await;
+        // Another lookup may have fetched it while this one waited (the item card's pictures
+        // and its places ask for the same page at once).
+        if !refresh { if let Some(p) = self.cached(&slug) { return Ok(p); } }
         if let Some(t) = *last {
             let wait = Duration::from_secs(1).saturating_sub(t.elapsed());
             if !wait.is_zero() { tokio::time::sleep(wait).await; }

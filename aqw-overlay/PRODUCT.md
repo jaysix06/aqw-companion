@@ -32,7 +32,7 @@ It joins the player's own two community guides (Simplified classes guide, Simpli
 
 ## Capabilities and Constraints
 
-- Never reads the game's screen, memory or traffic, never sends keys, never plays for the player (Artix's terms).
+- Never reads the game's memory or traffic, never sends keys, never plays for the player (Artix's terms). The screen is read only on the quest hotkey: one snapshot of the game window, read on this PC, never stored.
 - The player picks the boss and their equipped class; the app can't detect them.
 - No "next skill" highlight. The card shows the whole combo as written, with a dropdown of strategies for the chosen class (user decision).
 - The side card is always clickable and can dock beside the game window.

@@ -161,3 +161,18 @@ fn nested_quest_lists_inline_locations_and_other_rewards() {
     assert_eq!(cls.len(), 1);
     assert_eq!((cls[0].name.as_str(), cls[0].map.as_deref(), cls[0].join.as_deref()), ("Arcana Invoker Class Shop", Some("Shadowfall"), Some("/join shadowfall")));
 }
+
+const WIKI_SHOP_MAPS: &str = r##"<p><strong>Locations:</strong></p>
+<ul><li><a href="#wiki:/legendary-suggestion-shop">Legendary Suggestion Shop</a>
+<ul><li><a href="#wiki:/shadowfall">Shadowfall</a></li><li><a href="#wiki:/sketchy-lair">Sketchy Lair</a></li></ul></li></ul>
+<p><strong>Price:</strong> 500,000 Gold</p>"##;
+
+#[test]
+fn a_shop_over_a_list_of_maps_names_the_shop_on_each_map() {
+    let c = db();
+    let w = items::wiki_sources(&c, WIKI_SHOP_MAPS).unwrap();
+    assert_eq!(w.iter().map(|s| (s.name.as_str(), s.map.as_deref(), s.join.as_deref())).collect::<Vec<_>>(), [
+        ("Legendary Suggestion Shop", Some("Shadowfall"), Some("/join shadowfall")),
+        ("Legendary Suggestion Shop", Some("Sketchy Lair"), Some("/join sketchy")),
+    ]);
+}

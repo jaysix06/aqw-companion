@@ -11,6 +11,9 @@ mod receiver;
 #[cfg(test)]
 mod gear_tests;
 mod dock;
+mod screen;
+#[cfg(test)]
+mod screen_tests;
 #[cfg(test)]
 mod dock_tests;
 mod store;
@@ -38,6 +41,7 @@ enum Action {
     TogglePanel,
     StartFight,
     Resync,
+    ReadQuest,
 }
 
 struct Hotkey {
@@ -53,6 +57,7 @@ fn hotkeys() -> Vec<Hotkey> {
         Hotkey { shortcut: Shortcut::new(cs, Code::KeyS), keys: "Ctrl+Shift+S", label: "Start or stop the fight timer", action: Action::StartFight },
         Hotkey { shortcut: Shortcut::new(cs, Code::KeyR), keys: "Ctrl+Shift+R", label: "Re-sync boss timers when an attack lands (restarts the fight time if the boss has none)", action: Action::Resync },
         Hotkey { shortcut: Shortcut::new(cs, Code::KeyA), keys: "Ctrl+Shift+A", label: "Open or close this panel", action: Action::TogglePanel },
+        Hotkey { shortcut: Shortcut::new(cs, Code::KeyQ), keys: "Ctrl+Shift+Q", label: "Look up the quest open in the game (reads the game window once)", action: Action::ReadQuest },
     ]
 }
 
@@ -93,12 +98,57 @@ fn toggle_panel(app: &AppHandle) {
 fn run(app: &AppHandle, action: Action) {
     match action {
         Action::TogglePanel => toggle_panel(app),
+        Action::ReadQuest => { let app = app.clone(); std::thread::spawn(move || read_quest(&app)); }
         Action::StartFight | Action::Resync => {
             show_card(app);
             let name = if matches!(action, Action::StartFight) { "start" } else { "resync" };
             let _ = app.emit_to(CARD, "hotkey", name);
         }
     }
+}
+
+/// Ctrl+Shift+Q: one snapshot of the game window, read on this PC, then the quest it
+/// shows opens in the panel. The pixels and text are dropped here.
+fn read_quest(app: &AppHandle) {
+    // Our own windows show quest names too (the panel the last one). Hide the panel, which
+    // would cover the quest window, and skip any text where either of them was.
+    let mut ours = Vec::new();
+    for label in [PANEL, CARD] {
+        let Some(w) = window(app, label) else { continue };
+        if !w.is_visible().unwrap_or(false) { continue; }
+        if let (Ok(p), Ok(s)) = (w.outer_position(), w.outer_size()) {
+            ours.push(dock::Rect { left: p.x, top: p.y, right: p.x + s.width as i32, bottom: p.y + s.height as i32 });
+        }
+        if label == PANEL { let _ = w.hide(); std::thread::sleep(std::time::Duration::from_millis(250)); }
+    }
+    let rect = dock::game_rect(&app.state::<dock::Dock>().get()).unwrap_or_else(screen::main_screen);
+    let read = screen::read_screen(rect).map(|lines| lines.into_iter().filter(|l| {
+        let (x, y) = (rect.left + l.left as i32, rect.top + l.top as i32);
+        !ours.iter().any(|o| x >= o.left && x < o.right && y >= o.top && y < o.bottom)
+    }).collect());
+    show_quest(app, read);
+}
+
+/// Match what was read to a quest and show it in the panel.
+fn show_quest(app: &AppHandle, read: Result<Vec<screen::Line>, String>) {
+    use game::quest_read::{QuestRead, Text};
+    let failed = |m: String| QuestRead { hit: None, query: None, message: Some(m) };
+    // Test builds only: keep what was read, to see why a lookup missed.
+    if cfg!(feature = "e2e") {
+        if let Ok(lines) = &read {
+            let text: String = lines.iter().map(|l| format!("{:5.1} | {}\n", l.height, l.text)).collect();
+            let _ = std::fs::write(std::env::temp_dir().join("aqwc-quest-read.log"), text);
+        }
+    }
+    let out = match read {
+        Ok(lines) => {
+            let texts: Vec<Text> = lines.iter().map(|l| Text { text: &l.text, height: l.height, left: l.left, top: l.top }).collect();
+            app.state::<Store>().read_quest(&texts).unwrap_or_else(failed)
+        }
+        Err(e) => failed(e),
+    };
+    let _ = app.emit_to(PANEL, "quest-read", out);
+    open_panel(app.clone());
 }
 
 #[tauri::command]
@@ -150,6 +200,47 @@ fn location_detail(store: tauri::State<Store>, id: i64) -> Cmd<Option<game::quer
 #[tauri::command]
 fn find_slug(store: tauri::State<Store>, slug: String) -> Cmd<Option<game::query::Hit>> {
     store.by_slug(&slug)
+}
+
+#[tauri::command]
+fn quest_card(store: tauri::State<Store>, id: i64) -> Cmd<Option<game::cards::QuestCard>> {
+    store.quest_card(id)
+}
+
+#[tauri::command]
+fn quest_page(store: tauri::State<Store>, slug: String) -> Cmd<Option<game::cards::QuestPage>> {
+    store.quest_page(&slug)
+}
+
+#[tauri::command]
+fn map_card(store: tauri::State<Store>, id: i64) -> Cmd<Option<game::cards::MapCard>> {
+    store.map_card(id)
+}
+
+#[tauri::command]
+fn open_link(store: tauri::State<Store>, url: String) -> Cmd<Option<game::cards::LinkTarget>> {
+    store.open_link(&url)
+}
+
+/// A wiki address the app was started with or handed, waiting for the panel to show it.
+struct PendingLink(Mutex<Option<String>>);
+
+/// The first AQW Wiki address among program arguments.
+fn wiki_arg(args: &[String]) -> Option<String> {
+    args.iter().skip(1).find(|a| game::cards::wiki_link(a).is_some()).cloned()
+}
+
+/// Hand a wiki address to the panel and bring it up.
+pub(crate) fn show_link(app: &AppHandle, url: String) {
+    if let Some(p) = app.try_state::<PendingLink>() { if let Ok(mut g) = p.0.lock() { *g = Some(url.clone()); } }
+    let _ = app.emit_to(PANEL, "wiki-link", url);
+    open_panel(app.clone());
+}
+
+/// The wiki address waiting to be shown, once.
+#[tauri::command]
+fn take_link(pending: tauri::State<PendingLink>) -> Option<String> {
+    pending.0.lock().ok().and_then(|mut g| g.take())
 }
 
 #[tauri::command]
@@ -294,6 +385,15 @@ async fn install_update(app: AppHandle, pending: tauri::State<'_, PendingUpdate>
     app.restart();
 }
 
+/// Test builds only: what Ctrl+Shift+Q does, with a saved screenshot in place of the screen.
+#[tauri::command]
+async fn quest_selftest(app: AppHandle, path: String) -> Cmd<()> {
+    if !cfg!(feature = "e2e") { return Err("test builds only".into()); }
+    #[cfg(windows)]
+    show_quest(&app, screen::read_file(std::path::Path::new(&path)));
+    Ok(())
+}
+
 /// Test builds only: check, download and verify the newest release without installing it.
 #[tauri::command]
 async fn update_selftest(app: AppHandle) -> Cmd<String> {
@@ -373,8 +473,8 @@ fn owned_weapons(gear: tauri::State<gear::Gear>, store: tauri::State<Store>) -> 
 // ---- items and your farming list ----
 
 #[tauri::command]
-async fn item_sources(store: tauri::State<'_, Store>, id: i64) -> Cmd<store::ItemSources> {
-    store.item_sources(id).await
+async fn item_sources(store: tauri::State<'_, Store>, id: i64, wiki: Option<bool>) -> Cmd<store::ItemSources> {
+    store.item_sources(id, wiki.unwrap_or(true)).await
 }
 
 #[tauri::command]
@@ -556,9 +656,12 @@ fn register_hotkeys(app: &AppHandle) {
 pub fn run_app() {
     tauri::Builder::default()
         // A second launch just brings the existing card and panel forward.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             show_card(app);
-            open_panel(app.clone());
+            match wiki_arg(&args) {
+                Some(url) => show_link(app, url),
+                None => open_panel(app.clone()),
+            }
         }))
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::POSITION).build())
         .plugin(
@@ -579,11 +682,12 @@ pub fn run_app() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             open_panel, hotkey_status, data_status, data_update, search, item_detail, location_detail, find_slug, wiki_page, saved_pages,
+            quest_card, quest_page, map_card, open_link, take_link,
             guides_status, guides_update, guide_classes, guide_bosses, user_combos, save_combo, delete_combo, boss_note, save_boss_note,
             item_sources, item_tree, item_briefs, tracked_items, track_items, untrack_item, build_guide, owned_weapons,
             boss_timers, save_boss_timer, delete_boss_timer, dock_status, game_windows, set_dock, set_click_through,
             gear_status, gear_items, gear_import, gear_clear, gear_new_code, extension_folder,
-            app_version, check_update, install_update, update_selftest
+            app_version, check_update, install_update, update_selftest, quest_selftest
         ])
         .setup(|app| {
             let handle = app.handle();
@@ -591,10 +695,12 @@ pub fn run_app() {
             handle.manage(Store::open(dir.clone()).map_err(|e| format!("couldn't open the app data folder: {e}"))?);
             handle.manage(gear::Gear::open(&dir).map_err(|e| format!("couldn't open your gear list: {e}"))?);
             handle.manage(dock::Dock::open(&dir));
+            handle.manage(PendingLink(Mutex::new(wiki_arg(&std::env::args().collect::<Vec<_>>()))));
             handle.manage(Guides::open(dir).map_err(|e| format!("couldn't open the guides: {e}"))?);
             receiver::start(handle.clone());
             build_windows(handle)?;
             build_tray(handle)?;
+            if handle.state::<PendingLink>().0.lock().is_ok_and(|g| g.is_some()) { open_panel(handle.clone()); }
             if handle.state::<dock::Dock>().get().click_through { apply_click_through(handle, true); }
             dock::start(handle.clone(), CARD);
             register_hotkeys(handle);

@@ -132,4 +132,4 @@ My working time is roughly 45-90 minutes, longer than before because Rust builds
 
 ## Not included
 
-Automatic skill use, botting, reading the game's screen, memory or network traffic, changing the game client, background syncing, AQW Infinity, publishing the guides' content.
+Automatic skill use, botting, watching the game's screen in the background (one snapshot on the quest hotkey is fine), reading its memory or network traffic, changing the game client, background syncing, AQW Infinity, publishing the guides' content.

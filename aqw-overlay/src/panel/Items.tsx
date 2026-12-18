@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { count, data, hitIcon, type Hit, type ItemDetail } from '../lib/data';
 import { items, SOURCE_ICON, type Farm, type ItemSources, type ItemTree, type Node, type Source, type Tracked } from '../lib/items';
-import { copyText, Icon, ItemIcon } from '../lib/ui';
+import { copyText, Icon, ItemIcon, Loading } from '../lib/ui';
 import { DataEmpty } from './Wiki';
 import type { Gear } from '../lib/gear';
 import type { useDataStatus } from './useData';
@@ -134,7 +134,7 @@ function sourceLine(s: Source): string {
 }
 
 function Sources({ src, item, have, openItem }: { src: ItemSources | null; item: ItemDetail | null; have: (n: string) => number | null; openItem: (o: Open) => void }) {
-  if (!src) return <p className="note">Looking up where to get it.</p>;
+  if (!src) return <Loading text="Looking up where to get it." />;
   if (!src.sources.length) return <p className="note">No source in the data or on the wiki page{src.wiki === 'missing' ? ", which couldn't be loaded" : ''}. It may be a rare or retired item.</p>;
   return <>
     <ul className="rows">{src.sources.map((s, i) => [

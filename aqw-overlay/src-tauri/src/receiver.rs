@@ -12,7 +12,7 @@ use axum::{
 };
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::gear::{self, Gear, Reply, Upload, PORT};
+use crate::gear::{self, Gear, Reply, Upload};
 use crate::store::now_iso;
 
 type Out = (StatusCode, Json<Reply>);
@@ -68,10 +68,29 @@ fn sync_inner(app: &AppHandle, h: &HeaderMap, body: &[u8]) -> Out {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct WikiLink { url: String }
+
+/// A wiki page the game opened in the browser: shown in the panel when the app can show it.
+async fn wiki(State(app): State<AppHandle>, h: HeaderMap, body: Bytes) -> Response { let out = wiki_inner(&app, &h, &body); cors(&h, out) }
+
+fn wiki_inner(app: &AppHandle, h: &HeaderMap, body: &[u8]) -> Out {
+    if let Err(e) = checked(app, h) { return e; }
+    let reply = |ok: bool, m: &str| (StatusCode::OK, Json(Reply { ok, message: m.into(), total: 0, bank: 0, missing: 0 }));
+    let Ok(WikiLink { url }) = serde_json::from_slice::<WikiLink>(body) else { return reply(false, "The extension sent something the app couldn't read.") };
+    // Not a wiki page, or no wiki data yet: the browser keeps the page.
+    match app.state::<crate::store::Store>().open_link(&url) {
+        Ok(Some(_)) => { crate::show_link(app, url); reply(true, "Shown in AQW Companion.") }
+        Ok(None) => reply(false, "Not an AQW Wiki page."),
+        Err(e) => reply(false, &e),
+    }
+}
+
 pub fn router(app: AppHandle) -> Router {
     Router::new()
         .route("/ping", get(ping).options(preflight))
         .route("/sync", post(sync).options(preflight))
+        .route("/wiki", post(wiki).options(preflight))
         .layer(DefaultBodyLimit::max(16 << 20))
         .with_state(app)
 }
@@ -79,12 +98,13 @@ pub fn router(app: AppHandle) -> Router {
 pub fn start(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let set = |why: Option<String>| { if let Ok(mut r) = app.state::<Gear>().receiver.lock() { *r = why; } };
-        match tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await {
+        let port = gear::port();
+        match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
             Ok(l) => {
                 set(None);
                 if let Err(e) = axum::serve(l, router(app.clone())).await { set(Some(format!("The receiver stopped: {e}"))); }
             }
-            Err(e) => set(Some(format!("Port {PORT} is in use by another program ({e}), so the extension can't reach the app."))),
+            Err(e) => set(Some(format!("Port {port} is in use by another program ({e}), so the extension can't reach the app."))),
         }
     });
 }

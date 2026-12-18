@@ -20,6 +20,25 @@ export interface ItemDetail {
 export interface LocationDetail { name: string; slug: string; join_cmd: string | null; room_limit: number | null; monsters: string[]; shops: string[] }
 export interface WikiPage { slug: string; title: string; html: string; saved: string; stale: boolean }
 export interface SavedPage { slug: string; title: string; saved: string }
+export interface Place { monster: string; map: string | null; join: string | null }
+/** An item a quest asks for or gives. */
+export interface Thing {
+  name: string; slug: string | null; item_id: number | null; qty: number; badges: string[]; category: string | null;
+  dropped_by: string[]; drops: Place[]; random: boolean;
+}
+export interface QuestCard {
+  id: number; name: string; page: string; page_slug: string; map: string | null; map_slug: string | null; join: string | null;
+  npc: string | null; requirements: string | null; gold: number | null; exp: number | null; badges: string[]; needs: Thing[]; rewards: Thing[];
+}
+export interface QuestLine { id: number; name: string; map: string | null; join: string | null; badges: string[] }
+export interface QuestPage { name: string; slug: string; quests: QuestLine[] }
+export interface Link { name: string; slug: string | null }
+export interface MapCard {
+  id: number; name: string; slug: string; join: string | null; room_limit: number | null; badges: string[];
+  monsters: Link[]; shops: Link[]; npcs: Link[]; quest_pages: Link[]; access: string[];
+}
+/** Where a wiki address leads: a hit to open, or words to search for. */
+export interface LinkTarget { hit: Hit | null; query: string | null }
 
 const mock = () => import('./mock');
 const call = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
@@ -34,7 +53,32 @@ export const data = {
   findSlug: (slug: string) => call<Hit | null>('find_slug', { slug }),
   wiki: (slug: string, refresh = false) => call<WikiPage>('wiki_page', { slug, refresh }),
   saved: () => call<SavedPage[]>('saved_pages'),
+  quest: (id: number) => call<QuestCard | null>('quest_card', { id }),
+  questPage: (slug: string) => call<QuestPage | null>('quest_page', { slug }),
+  map: (id: number) => call<MapCard | null>('map_card', { id }),
+  /** null when the address isn't the AQW Wiki. */
+  openLink: (url: string) => call<LinkTarget | null>('open_link', { url }),
+  /** The wiki address the app was started with, once. */
+  takeLink: () => call<string | null>('take_link'),
 };
+
+/** An AQW Wiki address, as the game opens it. */
+export const isWikiUrl = (s: string) => /^\s*(https?:\/\/)?(www\.)?aqwwiki\.wikidot\.com\//i.test(s);
+
+/** What Ctrl+Shift+Q read from the game's quest window. */
+export interface QuestRead { hit: Hit | null; query: string | null; message: string | null }
+export function onQuestRead(fn: (r: QuestRead) => void) {
+  if (!inApp) return () => {};
+  const p = listen<QuestRead>('quest-read', e => fn(e.payload));
+  return () => { p.then(un => un()); };
+}
+
+/** A wiki address handed to the app, shown in the panel. */
+export function onWikiLink(fn: (url: string) => void) {
+  if (!inApp) return () => {};
+  const p = listen<string>('wiki-link', e => fn(e.payload));
+  return () => { p.then(un => un()); };
+}
 
 export function onProgress(fn: (p: Progress) => void) {
   if (!inApp) return () => {};

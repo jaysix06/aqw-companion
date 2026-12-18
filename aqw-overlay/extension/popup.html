@@ -15,6 +15,9 @@
   button:disabled { opacity: .5; cursor: default; }
   #msg { margin-top: 12px; min-height: 20px; }
   #msg.ok { color: #9fd99a; } #msg.bad { color: #ff9b8f; }
+  .check { display: flex; gap: 9px; align-items: flex-start; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid #3a3a3a; color: #e6e6e6; font-size: 14px; cursor: pointer; }
+  .check input { width: auto; margin: 3px 0 0; accent-color: #c79a3c; }
+  .check span small { margin-top: 2px; }
   small { display: block; margin-top: 10px; color: #8a8a8a; font-size: 12px; }
 </style></head>
 <body>
@@ -30,6 +33,8 @@
     <button id="raw" title="Saves what the Inventory page loaded, to your Downloads folder">Save list as a file</button>
   </div>
   <div id="msg" role="status"></div>
-  <small>Nothing is sent until you click Sync, and then only to the app on this PC.</small>
+  <small>Your inventory is sent only when you click Sync, and only to the app on this PC.</small>
+  <label class="check"><input type="checkbox" id="wiki" checked>
+    <span>Open the game's wiki links in AQW Companion<small>When the game opens an AQW Wiki page, the app shows it and the tab closes. Needs the pairing code above.</small></span></label>
   <script src="popup.js"></script>
 </body></html>

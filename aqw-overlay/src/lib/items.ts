@@ -10,7 +10,8 @@ export interface Source {
   kind: SourceKind; name: string; slug: string | null; map: string | null; join: string | null;
   qty: number; daily: boolean; random: boolean; needs: Need[]; from_wiki: boolean;
 }
-export interface ItemSources { sources: Source[]; wiki: 'saved' | 'stale' | 'missing' }
+/** wiki: 'later' when only the downloaded data was read (asked with wiki = false). */
+export interface ItemSources { sources: Source[]; wiki: 'saved' | 'stale' | 'missing' | 'later' }
 export interface Node { name: string; slug: string | null; item_id: number | null; qty: number; how: string | null; map: string | null; join: string | null; children: Node[] }
 export interface ItemTree { tree: Node; leaves: Node[] }
 export interface Brief { id: number; how: string | null; map: string | null; join: string | null }
@@ -21,7 +22,15 @@ const call = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   inApp ? invoke<T>(cmd, args) : (await mock()).answer(cmd, args) as T;
 
 export const items = {
-  sources: (id: number) => call<ItemSources>('item_sources', { id }),
+  sources: (id: number, wiki = true) => call<ItemSources>('item_sources', { id, wiki }),
+  /** The downloaded data's places at once, then again with the wiki page's added. */
+  sourcesInTwo(id: number, show: (s: ItemSources) => void, failed: () => void): () => void {
+    let live = true;
+    let shown = false;
+    items.sources(id, false).then(s => { if (live) { shown = true; show(s); } }).catch(() => {})
+      .then(() => items.sources(id, true)).then(s => live && show(s)).catch(() => { if (live && !shown) failed(); });
+    return () => { live = false; };
+  },
   tree: (id: number) => call<ItemTree | null>('item_tree', { id }),
   briefs: (ids: number[]) => call<Brief[]>('item_briefs', { ids }),
   tracked: () => call<Tracked[]>('tracked_items'),
