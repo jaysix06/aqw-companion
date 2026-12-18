@@ -22,7 +22,7 @@ fn the_artix_launcher_beats_a_browser_tab_and_our_own_windows_never_count() {
 #[test]
 fn a_window_you_picked_is_found_again_by_program_then_title() {
     let list = [w(1, "Adobe Flash Player 32", "flashplayer_32_sa.exe"), w(2, "Artix Game Launcher", "Artix Game Launcher.exe"), w(3, "Other Flash", "flashplayer_32_sa.exe")];
-    let mut s = Settings { dock: true, dock_process: Some("FlashPlayer_32_sa.exe".into()), dock_title: Some("Other Flash".into()), click_through: false };
+    let mut s = Settings { dock: true, dock_process: Some("FlashPlayer_32_sa.exe".into()), dock_title: Some("Other Flash".into()), click_through: false, ..Default::default() };
     assert_eq!(choose(&list, &s).map(|w| w.id), Some(3));
     s.dock_title = Some("A title from yesterday".into());
     assert_eq!(choose(&list, &s).map(|w| w.id), Some(1), "same program when the title changed");

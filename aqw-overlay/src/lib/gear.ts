@@ -1,8 +1,7 @@
 // Your synced inventory and bank, and how it marks things as owned around the app.
-import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { inApp } from './host';
-import { key, listenTo } from './guides';
+import { call, listenTo } from './host';
+import { key } from './guides';
 
 export interface GearItem { name: string; kind: string; count: number; bank: boolean; ac: boolean; member: boolean; added: string | null }
 export interface GearStatus {
@@ -10,13 +9,10 @@ export interface GearStatus {
   reported_total: number | null; code: string; port: number; receiver: string | null;
 }
 
-const mock = () => import('./mock-gear');
-const call = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
-  inApp ? invoke<T>(cmd, args) : (await mock()).answer(cmd, args) as T;
-
 export const gearApi = {
   status: () => call<GearStatus>('gear_status'),
-  items: () => call<GearItem[]>('gear_items'),
+  /** Everything synced, or only classes (all the card needs). */
+  items: (classes = false) => call<GearItem[]>('gear_items', { classes }),
   import: (text: string, source: string) => call<GearStatus>('gear_import', { text, source }),
   clear: () => call<void>('gear_clear'),
   newCode: () => call<string>('gear_new_code'),
@@ -26,13 +22,16 @@ export const gearApi = {
 /** "Necrotic Sword of Doom (Sword)" → "Necrotic Sword of Doom": the wiki adds the type, the game doesn't. */
 const base = (name: string) => name.replace(/\s*\([^()]*\)\s*$/, '');
 
-/** Everything synced, with lookups by item or class name. Reloads in both windows after a sync. */
-export function useGear() {
+/**
+ * Everything synced, with lookups by item or class name. Reloads in both windows after a sync.
+ * `classesOnly` loads just your classes (the card), not thousands of items it never shows.
+ */
+export function useGear(classesOnly = false) {
   const [status, setStatus] = useState<GearStatus | null>(null);
   const [items, setItems] = useState<GearItem[]>([]);
   const load = useCallback(async () => {
-    try { const [s, i] = await Promise.all([gearApi.status(), gearApi.items()]); setStatus(s); setItems(i); } catch { /* keep what we had */ }
-  }, []);
+    try { const [s, i] = await Promise.all([gearApi.status(), gearApi.items(classesOnly)]); setStatus(s); setItems(i); } catch { /* keep what we had */ }
+  }, [classesOnly]);
   useEffect(() => { load(); return listenTo('gear-changed', load); }, [load]);
 
   const counts = useMemo(() => {

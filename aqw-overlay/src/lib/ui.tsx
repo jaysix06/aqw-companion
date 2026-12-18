@@ -1,10 +1,46 @@
-import { useEffect, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useEffect, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { setShared } from './host';
 
 export const Icon = ({ name, className = 'icon' }: { name: string; className?: string }) =>
   <img className={className} src={`/icons/${name}.svg`} alt="" draggable={false} />;
 
 export const ItemIcon = ({ name, owned }: { name: string; owned?: boolean }) =>
   <span className="ic"><Icon name={name} />{owned && <Icon name="star" className="badge icon" />}</span>;
+
+const WEAPON = /sword|axe|dagger|knife|staff|wand|mace|hammer|polearm|spear|bow|gun|rifle|pistol|gauntlet|claw|whip|scythe|weapon/i;
+/** Our icon for an item's category or inventory type ("Sword", "helms", "Class"...). */
+export const iconFor = (c?: string | null) => !c ? 'bag' : /helm|hood/i.test(c) ? 'helm' : /cape/i.test(c) ? 'cape'
+  : /class|armor/i.test(c) ? 'class' : WEAPON.test(c) ? 'weapon' : 'bag';
+
+/**
+ * One list row: an icon, a name and whatever sits on the right. `onClick` makes the whole
+ * row a button; `open` makes only the name a link, so buttons can sit beside it.
+ */
+export function Row({ icon, owned, name, children, onClick, open, sel, expanded, indent, depth = 0 }: {
+  icon: string; owned?: boolean; name: ReactNode; children?: ReactNode; onClick?: () => void; open?: () => void;
+  sel?: boolean; expanded?: boolean; indent?: boolean; depth?: number;
+}) {
+  const cls = [sel && 'sel', (indent || depth > 0) && 'in'].filter(Boolean).join(' ') || undefined;
+  const pad = depth > 1 ? { paddingLeft: 10 + depth * 24 } : undefined;
+  const inner = <><ItemIcon name={icon} owned={owned} />
+    {open ? <button className="nm link" onClick={open}>{name}</button> : <span className="nm">{name}</span>}{children}</>;
+  return <li className={cls} onContextMenu={copyName}>{onClick
+    ? <button className="r" onClick={onClick} aria-expanded={expanded} style={pad}>{inner}</button>
+    : <div className="r" style={pad}>{inner}</div>}</li>;
+}
+
+/** Right-click a row: copy its name (the first line, without the grey detail). */
+function copyName(e: ReactMouseEvent<HTMLElement>) {
+  const nm = e.currentTarget.querySelector('.nm');
+  const text = nm?.firstChild?.nodeType === Node.TEXT_NODE ? nm.firstChild.textContent?.trim() : nm?.firstElementChild ? '' : nm?.textContent?.trim();
+  if (!text) return;
+  e.preventDefault();
+  navigator.clipboard.writeText(text).then(() => showToast(`Copied ${text}`)).catch(() => {});
+}
+
+/** A number in a pixel circle badge, centred on its cap height (styles.css .lockn). */
+export const Count = ({ n, gold, title }: { n: number; gold?: boolean; title?: string }) =>
+  <span className={'lockn' + (gold ? ' gold' : '')} title={title}><b>{n}</b></span>;
 
 /** Rating shown like the game's level column: a number plus one star, blue for 5. */
 export const Rating = ({ n }: { n: number }) =>
@@ -16,10 +52,10 @@ export const Chevron = () =>
 /** The close button's pixel icon: a white X on a red disc with a gold rim. */
 export const CloseX = () => <Icon name="close" className="icon" />;
 
-/** The gold brackets on the window's four corners (public/frame, made by tools/make-frame.cjs). */
+/** The gold pixel corners with the red gems (public/pixel, made by tools/make-pixel.cjs). */
 export const Vines = () => (
   <>
-    {(['tl', 'tr', 'bl', 'br'] as const).map(c => <img key={c} className={'corner ' + c} src={`/frame/corner-${c}.svg`} alt="" draggable={false} />)}
+    {(['tl', 'tr', 'bl', 'br'] as const).map(c => <img key={c} className={'corner ' + c} src={`/pixel/corner-${c}.svg`} alt="" draggable={false} />)}
   </>
 );
 
@@ -39,16 +75,16 @@ export function Pop({ open, onClose, top, children, label }: { open: boolean; on
   </div>;
 }
 
-/** Copy text to the clipboard and briefly show "Copied" on the button. */
 /** Something is on its way: three gold pixels stepping in turn, and what's being fetched. */
 export function Loading({ text, className }: { text: string; className?: string }) {
   return <p className={'loading' + (className ? ' ' + className : '')} role="status"><span className="px" aria-hidden="true"><i /><i /><i /></span>{text}</p>;
 }
 
+/** Copy text to the clipboard and briefly show "Copied" on the button. */
 export function copyText(btn: HTMLButtonElement, text: string) {
   navigator.clipboard?.writeText(text).catch(() => {});
   // A /join copied from the app tells the card which room you're heading to (see Card).
-  if (/^\/join\s+\S/i.test(text)) localStorage.setItem('aqwc.lastJoin', JSON.stringify({ join: text, at: Date.now() }));
+  if (/^\/join\s+\S/i.test(text)) setShared('lastJoin', { join: text, at: Date.now() });
   const was = btn.textContent; btn.textContent = 'Copied';
   setTimeout(() => { btn.textContent = was; }, 1200);
 }
@@ -68,7 +104,8 @@ function withKeys(line: string): ReactNode[] {
   return out;
 }
 
-const isHeading = (l: string) => l.length < 40 && /[A-Z]{2}/.test(l) && l === l.toUpperCase() && /^[A-Z0-9 '&()/+.-]+:?$/.test(l);
+/** An all-caps line in guide text, read as a small heading. */
+export const isHeading = (l: string) => l.length < 40 && /[A-Z]{2}/.test(l) && l === l.toUpperCase() && /^[A-Z0-9 '&()/+.-]+:?$/.test(l);
 
 /** Guide text as written: blank lines split paragraphs, "- " lines are lists, an
  *  all-caps line is a small heading, and skill numbers in brackets are keys. */
@@ -109,4 +146,27 @@ export function ComboSlots({ combo, repeat, title, onMouseDown }: { combo: numbe
       </svg>}
     </div>
   );
+}
+
+// ---------------------------------------------------------------- the panel's toast
+
+/** A short message at the bottom of the panel, with Undo when something was just deleted. */
+interface ToastMsg { text: string; undo?: () => void; label: string }
+let toast: ToastMsg | null = null;
+let toastTimer = 0;
+const toastSubs = new Set<() => void>();
+const setToast = (t: ToastMsg | null) => { toast = t; toastSubs.forEach(f => f()); };
+
+/** Show a message; with `undo`, a button (Undo, unless `label` says otherwise) for a few seconds. */
+export function showToast(text: string, undo?: () => void, label = 'Undo') {
+  clearTimeout(toastTimer);
+  setToast({ text, undo, label });
+  toastTimer = window.setTimeout(() => setToast(null), undo ? 7000 : 2500);
+}
+
+export function Toast() {
+  const t = useSyncExternalStore(f => { toastSubs.add(f); return () => { toastSubs.delete(f); }; }, () => toast);
+  if (!t) return null;
+  return <div className="toast" role="status"><span>{t.text}</span>
+    {t.undo && <button className="btn" onClick={() => { clearTimeout(toastTimer); setToast(null); t.undo!(); }}>{t.label}</button>}</div>;
 }

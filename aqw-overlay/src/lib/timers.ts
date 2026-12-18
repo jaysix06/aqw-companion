@@ -1,16 +1,10 @@
 // Boss timers you set yourself: an attack that first comes some seconds after you start
 // the fight, then repeats. The guides give few fixed timings (most attacks follow HP or
 // a message), so these come from timing a fight yourself.
-import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState } from 'react';
-import { inApp } from './host';
-import { listenTo } from './guides';
+import { call, listenTo } from './host';
 
 export interface BossTimer { id: number; boss_key: string; name: string; first_s: number; every_s: number; warn_s: number }
-
-const mock = () => import('./mock-timers');
-const call = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
-  inApp ? invoke<T>(cmd, args) : (await mock()).answer(cmd, args) as T;
 
 export const timersApi = {
   list: (bossKey?: string) => call<BossTimer[]>('boss_timers', { bossKey: bossKey ?? null }),
@@ -54,6 +48,30 @@ export function resyncShift(timers: BossTimer[], elapsed: number): number | null
   }
   return best;
 }
+
+const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const half = (n: number) => Math.round(n * 2) / 2;
+
+/**
+ * A timer from the moments you marked an attack landing (seconds into the fight). A gap about
+ * twice the shortest one is a press you missed, so each gap counts as that many repeats; the
+ * repeat is the average over them, and the first time is the one that best fits every mark.
+ * One mark is a one-off attack. Rounded to half seconds.
+ */
+export function fromMarks(marks: number[]): { first_s: number; every_s: number } | null {
+  if (!marks.length) return null;
+  const gaps = marks.slice(1).map((m, i) => m - marks[i]).filter(g => g >= 0.5);
+  if (!gaps.length) return { first_s: half(marks[0]), every_s: 0 };
+  const shortest = Math.min(...gaps);
+  const counts = gaps.map(g => Math.max(1, Math.round(g / shortest)));
+  const every = gaps.reduce((a, g) => a + g, 0) / counts.reduce((a, n) => a + n, 0);
+  let n = 0;
+  const first = median(marks.map((m, i) => { if (i > 0 && m - marks[i - 1] >= 0.5) n += Math.max(1, Math.round((m - marks[i - 1]) / shortest)); return m - n * every; }));
+  return { first_s: half(Math.max(0, first)), every_s: half(every) };
+}
+
+/** A recorded timer handed from the card to the panel's Timers tab, to name and save. */
+export interface TimerDraft { boss_key: string; first_s: number; every_s: number; marks: number; at: number }
 
 /** "First at 8s, then every 12s" */
 export function describe(t: BossTimer): string {

@@ -1,9 +1,8 @@
 const APP = 'http://127.0.0.1:47821';
 const INVENTORY = 'https://account.aq.com/AQW/Inventory';
 const $ = id => document.getElementById(id);
-// Must match manifest.json. The browser rereads this popup from disk each time it opens, but runs the
-// page scripts and the manifest from when the extension was last reloaded, so a mismatch means it wasn't.
-const FILES = '0.1.6';
+// The browser rereads files from disk each time the popup opens, but runs the page scripts and the
+// manifest from when the extension was last reloaded. A different version on disk means it wasn't.
 const LOADED = chrome.runtime.getManifest().version;
 const NOT_RELOADED = 'The extension was updated but your browser is still running the old one. Open chrome://extensions, click reload on AQW Companion Sync, then press F5 on your Inventory page.';
 const say = (text, kind = '') => { $('msg').textContent = text; $('msg').className = kind; };
@@ -79,7 +78,9 @@ $('raw').onclick = async e => {
 // The pairing code is kept as you type it, so wiki links work before your first Sync.
 $('code').oninput = () => { const code = $('code').value.trim(); if (code) chrome.storage.local.set({ code }); };
 $('wiki').onchange = () => chrome.storage.local.set({ wikiLinks: $('wiki').checked });
-chrome.storage.local.get('wikiLinks').then(({ wikiLinks = true }) => { $('wiki').checked = wikiLinks; });
+chrome.storage.local.get('wikiLinks').then(({ wikiLinks = false }) => { $('wiki').checked = wikiLinks; });
 
-if (LOADED !== FILES) { say(NOT_RELOADED, 'bad'); $('sync').disabled = true; $('raw').disabled = true; }
-else chrome.storage.local.get('code').then(({ code }) => { if (code) { $('code').value = code; ping(code); } });
+fetch(chrome.runtime.getURL('manifest.json')).then(r => r.json()).catch(() => ({ version: LOADED })).then(({ version }) => {
+  if (version !== LOADED) { say(NOT_RELOADED, 'bad'); $('sync').disabled = true; $('raw').disabled = true; return; }
+  chrome.storage.local.get('code').then(({ code }) => { if (code) { $('code').value = code; ping(code); } });
+});

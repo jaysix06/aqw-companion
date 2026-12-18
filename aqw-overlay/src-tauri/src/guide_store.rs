@@ -105,6 +105,9 @@ pub struct Guides {
     busy: AtomicBool,
 }
 
+/// The tables of user.db that a backup holds.
+const USER_TABLES: [&str; 5] = ["combos", "tracked", "boss_notes", "boss_timers", "kv"];
+
 type Res<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 
@@ -162,13 +165,18 @@ impl Guides {
              CREATE TABLE IF NOT EXISTS boss_timers (
                id INTEGER PRIMARY KEY, boss_key TEXT NOT NULL, name TEXT NOT NULL,
                first_s REAL NOT NULL, every_s REAL NOT NULL, warn_s REAL NOT NULL);
-             CREATE INDEX IF NOT EXISTS boss_timers_boss ON boss_timers(boss_key);",
+             CREATE INDEX IF NOT EXISTS boss_timers_boss ON boss_timers(boss_key);
+             CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         ).map_err(err)?;
         let http = reqwest::Client::builder()
             .user_agent(concat!("AQWCompanion/", env!("CARGO_PKG_VERSION"), " (personal guide reader)"))
             .timeout(Duration::from_secs(90))
             .build().map_err(err)?;
-        Ok(Self { db: Mutex::new(open_guides(&dir.join("guides.db"))), dir, user: Mutex::new(user), http, busy: AtomicBool::new(false) })
+        let db = open_guides(&dir.join("guides.db"));
+        // Older versions kept the downloaded spreadsheets. Once guides.db holds the Builds tabs
+        // (meta "build") nothing reads them again; until then build_guide() still needs them.
+        if db.as_ref().is_some_and(|c| meta(c, "build").is_some()) { let _ = std::fs::remove_dir_all(dir.join("guides")); }
+        Ok(Self { db: Mutex::new(db), dir, user: Mutex::new(user), http, busy: AtomicBool::new(false) })
     }
 
     pub fn status(&self) -> Status {
@@ -206,6 +214,8 @@ impl Guides {
         if !xlsx.exists() { return Ok(BuildGuide::default()); }
         let b = builds::read_build_guide(&guides::load_xlsx(&xlsx)?);
         c.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('build', ?1)", [serde_json::to_string(&b).map_err(err)?]).map_err(err)?;
+        // Read once and kept in guides.db: the spreadsheets aren't needed again.
+        let _ = std::fs::remove_dir_all(self.dir.join("guides"));
         Ok(b)
     }
 
@@ -250,6 +260,8 @@ impl Guides {
         let live = self.dir.join("guides.db");
         std::fs::rename(&next, &live).map_err(err)?;
         *guard = open_guides(&live);
+        // The spreadsheets (about 20 MB) are only read by the import: don't keep them.
+        let _ = std::fs::remove_dir_all(&raw);
         progress(Progress { stage: "done", done: total, total, file: String::new() });
         Ok(())
     }
@@ -354,6 +366,87 @@ impl Guides {
     pub fn boss_note(&self, boss_key: &str) -> Res<String> {
         let c = self.user.lock().map_err(err)?;
         Ok(c.query_row("SELECT note FROM boss_notes WHERE boss_key = ?1", [boss_key], |r| r.get(0)).optional().map_err(err)?.unwrap_or_default())
+    }
+
+    // ------------------------------------------------------------ picks and ticks, backup
+
+    /// Your picks and ticks (owned classes, Forge unlocks, class per boss...), as the pages save them.
+    pub fn kv(&self) -> Res<std::collections::HashMap<String, String>> {
+        let c = self.user.lock().map_err(err)?;
+        let mut st = c.prepare("SELECT key, value FROM kv").map_err(err)?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?;
+        rows.collect::<Result<_, _>>().map_err(err)
+    }
+
+    /// Save one value, or remove it with None.
+    pub fn set_kv(&self, key: &str, value: Option<&str>) -> Res<()> {
+        if key.is_empty() || key.len() > 64 { return Err("Bad key.".into()); }
+        if value.is_some_and(|v| v.len() > 1 << 20) { return Err("That value is too big to save.".into()); }
+        let c = self.user.lock().map_err(err)?;
+        match value {
+            Some(v) => c.execute("INSERT OR REPLACE INTO kv(key, value) VALUES (?1, ?2)", params![key, v]),
+            None => c.execute("DELETE FROM kv WHERE key = ?1", [key]),
+        }.map(|_| ()).map_err(err)
+    }
+
+    /// Everything in user.db, table by table, each row an object keyed by column.
+    pub fn export(&self) -> Res<serde_json::Map<String, serde_json::Value>> {
+        use serde_json::Value;
+        let c = self.user.lock().map_err(err)?;
+        let mut out = serde_json::Map::new();
+        for table in USER_TABLES {
+            let mut st = c.prepare(&format!("SELECT * FROM {table}")).map_err(err)?;
+            let cols: Vec<String> = st.column_names().iter().map(|s| s.to_string()).collect();
+            let rows = st.query_map([], |r| {
+                let mut o = serde_json::Map::new();
+                for (i, col) in cols.iter().enumerate() {
+                    let v = match r.get_ref(i)? {
+                        rusqlite::types::ValueRef::Null => Value::Null,
+                        rusqlite::types::ValueRef::Integer(n) => Value::from(n),
+                        rusqlite::types::ValueRef::Real(f) => Value::from(f),
+                        rusqlite::types::ValueRef::Text(t) => Value::from(String::from_utf8_lossy(t).into_owned()),
+                        rusqlite::types::ValueRef::Blob(_) => Value::Null,
+                    };
+                    o.insert(col.clone(), v);
+                }
+                Ok(Value::Object(o))
+            }).map_err(err)?;
+            out.insert(table.to_string(), Value::Array(rows.collect::<Result<_, _>>().map_err(err)?));
+        }
+        Ok(out)
+    }
+
+    /// Replace everything in user.db with a backup's tables. Columns the backup has that the
+    /// table doesn't are skipped, so an older or newer backup still loads.
+    pub fn import(&self, tables: &serde_json::Map<String, serde_json::Value>) -> Res<()> {
+        use rusqlite::types::Value as Sql;
+        let mut c = self.user.lock().map_err(err)?;
+        let tx = c.transaction().map_err(err)?;
+        for table in USER_TABLES {
+            let Some(rows) = tables.get(table).and_then(|v| v.as_array()) else { continue };
+            let cols: Vec<String> = tx.prepare(&format!("SELECT * FROM {table} LIMIT 0")).map_err(err)?
+                .column_names().iter().map(|s| s.to_string()).collect();
+            tx.execute(&format!("DELETE FROM {table}"), []).map_err(err)?;
+            for row in rows {
+                let Some(o) = row.as_object() else { continue };
+                let (names, vals): (Vec<&String>, Vec<Sql>) = cols.iter().filter_map(|col| {
+                    let v = match o.get(col)? {
+                        serde_json::Value::Null => Sql::Null,
+                        serde_json::Value::Bool(b) => Sql::Integer(*b as i64),
+                        serde_json::Value::Number(n) => n.as_i64().map(Sql::Integer).or(n.as_f64().map(Sql::Real))?,
+                        serde_json::Value::String(s) => Sql::Text(s.clone()),
+                        _ => return None,
+                    };
+                    Some((col, v))
+                }).unzip();
+                if names.is_empty() { continue; }
+                let marks = vec!["?"; names.len()].join(",");
+                let names = names.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(",");
+                tx.execute(&format!("INSERT OR REPLACE INTO {table}({names}) VALUES ({marks})"), rusqlite::params_from_iter(vals))
+                    .map_err(|e| format!("couldn't restore {table}: {e}"))?;
+            }
+        }
+        tx.commit().map_err(err)
     }
 
     pub fn save_boss_note(&self, boss_key: &str, note: &str) -> Res<()> {

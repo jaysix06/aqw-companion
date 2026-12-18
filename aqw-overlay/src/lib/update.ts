@@ -1,9 +1,8 @@
-// App updates from the project's GitHub releases, only when you click Check for updates.
+// App updates from the project's GitHub releases: when you click Check for updates, or at start
+// if you turned that on in Settings (it only checks and tells you; installing is always your click).
 // The Rust side checks the release's signature before installing anything.
-import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
-import { inApp } from './host';
-import { listenTo } from './guides';
+import { call, listenTo } from './host';
 
 export interface UpdateInfo { current: string; version: string | null; notes: string | null; date: string | null }
 
@@ -15,25 +14,33 @@ type State =
   | { step: 'installing'; done: number; total: number | null }
   | { step: 'error'; message: string };
 
-// Browser preview: pretend a newer version is out, so the screens can be seen.
-const preview = { current: '0.2.0', version: '0.2.1', notes: 'Sample notes for the preview.', date: null };
+/** The pick for checking once when the app starts. Off unless you turn it on. */
+export const CHECK_AT_START = 'checkUpdatesAtStart';
+
+/** A newer version the start-up check found, so Settings shows it without checking again. */
+let found: UpdateInfo | null = null;
+
+/** The start-up check: quiet, and only says something when there is a newer version. */
+export async function checkAtStart(): Promise<UpdateInfo | null> {
+  try { const info = await call<UpdateInfo>('check_update'); return (found = info.version ? info : null); } catch { return null; }
+}
 
 export function useUpdate() {
-  const [version, setVersion] = useState(inApp ? '' : preview.current);
-  const [state, setState] = useState<State>({ step: 'idle' });
-  useEffect(() => { if (inApp) invoke<string>('app_version').then(setVersion).catch(() => {}); }, []);
+  const [version, setVersion] = useState('');
+  const [state, setState] = useState<State>(() => (found ? { step: 'found', info: found } : { step: 'idle' }));
+  useEffect(() => { call<string>('app_version').then(setVersion).catch(() => {}); }, []);
   useEffect(() => listenTo<[number, number | null]>('update-progress', ([done, total]) => setState({ step: 'installing', done, total })), []);
 
   const check = async () => {
     setState({ step: 'checking' });
     try {
-      const info = inApp ? await invoke<UpdateInfo>('check_update') : (await new Promise(r => setTimeout(r, 400)), preview);
+      const info = await call<UpdateInfo>('check_update');
       setState(info.version ? { step: 'found', info } : { step: 'current' });
     } catch (e) { setState({ step: 'error', message: String(e) }); }
   };
   const install = async () => {
     setState({ step: 'installing', done: 0, total: null });
-    try { if (inApp) await invoke('install_update'); } catch (e) { setState({ step: 'error', message: String(e) }); }
+    try { await call('install_update'); } catch (e) { setState({ step: 'error', message: String(e) }); }
   };
   return { version, state, check, install };
 }

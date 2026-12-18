@@ -1,32 +1,19 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { count } from '../lib/data';
 import { gearApi, syncedAt, type Gear } from '../lib/gear';
-import { copyText, Icon, ItemIcon } from '../lib/ui';
+import { copyText, Icon, iconFor, Row } from '../lib/ui';
 
 const INVENTORY = 'https://account.aq.com/AQW/Inventory';
 
-const Row = ({ icon, name, children, owned }: { icon: string; name: ReactNode; children?: ReactNode; owned?: boolean }) =>
-  <li><div className="r"><ItemIcon name={icon} owned={owned} /><span className="nm">{name}</span>{children}</div></li>;
-
-/** Our icon for an inventory type ("Sword", "Helm", "Class"...). */
-export const kindIcon = (k: string) => /helm/i.test(k) ? 'helm' : /cape/i.test(k) ? 'cape' : /class|armor/i.test(k) ? 'class'
-  : /sword|axe|dagger|staff|wand|mace|polearm|bow|gun|gauntlet|whip|scythe/i.test(k) ? 'weapon' : 'bag';
-
-export const syncTabs = (gear: Gear): [string, number?][] => [['Sync'], ['Your gear', gear.status?.total ?? 0]];
-
-export function SyncPage({ gear, view, query }: { gear: Gear; view: number; query: string }) {
+/** Settings, Gear sync: send your inventory from the browser extension or a file, and see what came across. */
+export function SyncSetup({ gear }: { gear: Gear }) {
   const s = gear.status;
-  if (!s) return null;
-  if (view === 1) return <GearList gear={gear} query={query} />;
-  return <Setup gear={gear} />;
-}
-
-function Setup({ gear }: { gear: Gear }) {
-  const s = gear.status!;
   const file = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
   const [forget, setForget] = useState(false);
+  const [list, setList] = useState(false);
+  if (!s) return null;
 
   const importFile = async (f: File | undefined) => {
     if (!f) return;
@@ -50,11 +37,13 @@ function Setup({ gear }: { gear: Gear }) {
         <p>{s.synced
           ? <>{count(s.total)} items, {count(s.bank)} in the bank, from {s.source?.replace(/^File: /, '') ?? 'the Account Manager'}</>
           : 'Sync once and your classes and items show as owned everywhere in the app.'}</p></div>
+        {s.synced && <button className="btn" aria-pressed={list} onClick={() => setList(l => !l)}>{list ? 'Hide your items' : 'Show your items'}</button>}
         {s.synced && <button className="btn" onClick={async () => { if (!forget) { setForget(true); return; } await gearApi.clear(); setForget(false); gear.load(); }}
           onBlur={() => setForget(false)}>{forget ? 'Click again to forget' : 'Forget synced gear'}</button>}
       </div>
       {s.reported_total != null && <p className="note warn">The page said it has {count(s.reported_total)} items but only {count(s.total)} came across. Click Sync in the extension again. If items are still missing, set the list to 100 per page, click through every page, then Sync.</p>}
       {msg && <p className={'note' + (msg.bad ? ' err' : '')} role="status">{msg.text}</p>}
+      {list && <GearList gear={gear} />}
 
       <h3 className="sec">With the browser extension</h3>
       <ul className="rows">
@@ -68,7 +57,7 @@ function Setup({ gear }: { gear: Gear }) {
           <button className="btn" title="Make a new code; the extension will need the new one" onClick={async () => { await gearApi.newCode(); gear.load(); }}>New</button></Row>
         <Row icon="guide" name={<>Then sync<span className="line2">Open your Inventory page, sign in there yourself, wait for your items to show, then click Sync in the extension.</span></>}>
           <button className="btn" onClick={e => copyText(e.currentTarget, INVENTORY)}>Copy page link</button></Row>
-        <Row icon="wiki" name={<>Wiki links from the game<span className="line2">When the game opens an AQW Wiki page, the extension shows it on the Wiki page here and closes the tab. The game opens links in your default browser, so that's the one that needs the extension. Turn it off in the extension's popup.</span></>} />
+        <Row icon="wiki" name={<>Wiki links from the game<span className="line2">When the game opens an AQW Wiki page, the extension can show it on the Search page here and close that tab. It's off until you tick it in the extension's popup. The game opens links in your default browser, so that's the one that needs the extension.</span></>} />
         <Row icon={s.receiver ? 'doom' : 'burst'} name={<>{s.receiver ? "The extension can't reach the app" : 'Ready for the extension'}
           <span className="line2">{s.receiver ?? `Listening on this PC only, at 127.0.0.1:${s.port}. Your inventory is sent only when you click Sync.`}</span></>} />
       </ul>
@@ -84,16 +73,17 @@ function Setup({ gear }: { gear: Gear }) {
   );
 }
 
-function GearList({ gear, query }: { gear: Gear; query: string }) {
-  if (!gear.synced) return <div className="empty"><div><Icon name="sync" className="big icon" /><h3>No gear synced yet</h3>
-    <p>Use the Sync tab to send your inventory and bank from the Account Manager, or import a saved list.</p></div></div>;
+/** Your synced items, with their own filter box. */
+function GearList({ gear }: { gear: Gear }) {
+  const [query, setQuery] = useState('');
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const list = gear.items.filter(i => words.every(w => i.name.toLowerCase().includes(w) || i.kind.toLowerCase().includes(w)));
-  if (!list.length) return <div className="empty"><div><h3>Nothing matches "{query}"</h3><p>Search by item name or type, like "helm".</p></div></div>;
   const shown = list.slice(0, 400);
-  return <div className="list scroll"><ul className="rows">
-    {shown.map((i, n) => <Row key={n} icon={kindIcon(i.kind)} owned name={<>{i.name}<span className="line2">{[i.kind, i.bank && 'in the bank', i.ac && 'AC', i.member && 'member'].filter(Boolean).join(', ')}</span></>}>
+  return <><h3 className="sec">Your items</h3>
+    <label className="search small"><input placeholder="Filter by name or type, like helm" aria-label="Filter your items" value={query} onChange={e => setQuery(e.target.value)} /></label>
+    {!list.length ? <p className="note">Nothing matches "{query}".</p> : <ul className="rows">
+    {shown.map((i, n) => <Row key={n} icon={iconFor(i.kind)} owned name={<>{i.name}<span className="line2">{[i.kind, i.bank && 'in the bank', i.ac && 'AC', i.member && 'member'].filter(Boolean).join(', ')}</span></>}>
       {!/class/i.test(i.kind) && i.count > 1 && <span className="kv">x<b>{count(i.count)}</b></span>}</Row>)}
     {list.length > shown.length && <li className="rows-head"><div className="r"><span className="nm"><span className="line2">{count(list.length - shown.length)} more. Search to narrow the list.</span></span></div></li>}
-  </ul></div>;
+  </ul>}</>;
 }

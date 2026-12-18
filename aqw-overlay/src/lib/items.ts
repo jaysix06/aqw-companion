@@ -1,8 +1,6 @@
 // Ways to get an item, its materials, and your farming list.
-import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState } from 'react';
-import { inApp } from './host';
-import { listenTo } from './guides';
+import { call, listenTo } from './host';
 
 export type SourceKind = 'merge' | 'quest' | 'drop' | 'map' | 'other' | 'shop';
 export interface Need { name: string; slug: string | null; qty: number; dropped_by: string[]; item_id: number | null }
@@ -16,10 +14,6 @@ export interface Node { name: string; slug: string | null; item_id: number | nul
 export interface ItemTree { tree: Node; leaves: Node[] }
 export interface Brief { id: number; how: string | null; map: string | null; join: string | null }
 export interface Tracked { slug: string; item_id: number | null; name: string; target: number; have: number; for_item: string | null; added?: string }
-
-const mock = () => import('./mock-items');
-const call = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
-  inApp ? invoke<T>(cmd, args) : (await mock()).answer(cmd, args) as T;
 
 export const items = {
   sources: (id: number, wiki = true) => call<ItemSources>('item_sources', { id, wiki }),

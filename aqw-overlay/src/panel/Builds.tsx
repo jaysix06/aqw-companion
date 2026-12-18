@@ -7,16 +7,9 @@ import { key, SLOT_ICON, type BossGuide, type ClassGuide, type Guides } from '..
 import type { Gear } from '../lib/gear';
 import { useShared } from '../lib/host';
 import { count, niceDate } from '../lib/data';
-import { Icon, ItemIcon, Rating } from '../lib/ui';
+import { Count, Icon, ItemIcon, Rating, Row } from '../lib/ui';
 import { GuidesEmpty } from './GuidePages';
 
-const Row = ({ icon, owned, name, children, onClick, sel, indent }: {
-  icon: string; owned?: boolean; name: ReactNode; children?: ReactNode; onClick?: () => void; sel?: boolean; indent?: boolean;
-}) => (
-  <li className={[sel && 'sel', indent && 'in'].filter(Boolean).join(' ')}>{onClick
-    ? <button className="r" onClick={onClick}><ItemIcon name={icon} owned={owned} /><span className="nm">{name}</span>{children}</button>
-    : <div className="r"><ItemIcon name={icon} owned={owned} /><span className="nm">{name}</span>{children}</div>}</li>
-);
 const Head = ({ children, right }: { children: ReactNode; right?: ReactNode }) =>
   <li className="rows-head"><div className="r"><span className="nm">{children}</span>{right}</div></li>;
 
@@ -95,7 +88,7 @@ function Build({ g, b, gear, cls, setCls, owned, query, setQuery, setView, goSyn
       {cls.setups.map((x, j) => {
         const n = new Set(missingFor(x, enh, b.unlocked).flat().map(enhId)).size;
         return <button key={x.name} className="btn" aria-pressed={j === i} title={n ? `Needs ${n} more enhancement${n > 1 ? 's' : ''} unlocked` : 'You can use this now'}
-          onClick={() => setModeBy({ ...modeBy, [cls.key]: x.name })}>{x.name.replace(/\*+$/, '')}{n > 0 && <span className="lockn">{n}</span>}</button>;
+          onClick={() => setModeBy({ ...modeBy, [cls.key]: x.name })}>{x.name.replace(/\*+$/, '')}{n > 0 && <Count n={n} />}</button>;
       })}
     </div>
     <div className="list scroll"><ul className="rows">
@@ -180,8 +173,17 @@ function Forge({ b }: P) {
   }, [b.guide.progression, enh]);
   if (!enh.length) return <Empty icon="crystal" title="No enhancement list" text="The classes guide's Enhancements tab couldn't be read. Update the guides in Settings; if it still fails, its layout has changed." />;
   const groups = [...new Set(enh.map(e => e.group))];
+  // The checklist's bands in its order: "Tick up to" one ticks every enhancement the checklist
+  // reaches by then, so you don't tick dozens one at a time.
+  const bands = [...new Set(b.guide.progression.map(s => s.band))].filter(band => [...bandOf.values()].includes(band));
+  const upTo = (i: number) => enh.filter(e => { const band = bandOf.get(enhId(e)); return band != null && bands.indexOf(band) <= i; }).map(enhId);
+  const firstGap = bands.findIndex((_, i) => !upTo(i).every(id => b.unlocked.has(id)));
+  const reached = firstGap < 0 ? bands.length - 1 : firstGap - 1;
   return <div className="list scroll">
     <p className="note top">The Account Manager doesn't show which enhancements you've unlocked, so tick them here once. The Build tab then shows what you can use now.</p>
+    {bands.length > 0 && <div className="modes band-pick" role="group" aria-label="Tick up to a stage"><span className="sub">Tick up to</span>
+      {bands.map((band, i) => <button key={band} className="btn" aria-pressed={i <= reached}
+        title={`Tick every enhancement the checklist reaches by ${band.toLowerCase()}`} onClick={() => b.setUnlocked(upTo(i), true)}>{band}</button>)}</div>}
     <ul className="rows">
       {groups.map(gr => {
         const list = enh.filter(e => e.group === gr);

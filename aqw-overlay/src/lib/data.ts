@@ -1,8 +1,7 @@
 // Typed calls into the Rust data store. In a plain browser (UI preview) a small
 // built-in sample answers instead, so the screens can be checked without the app.
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
-import { inApp } from './host';
+import { call, listenTo } from './host';
+import { iconFor } from './ui';
 
 export interface Status { ready: boolean; updated: string | null; items: number; quests: number; locations: number; shops: number; saved_pages: number; busy: boolean }
 export interface Progress { stage: 'download' | 'import' | 'done' | 'failed'; done: number; total: number; file: string }
@@ -40,10 +39,6 @@ export interface MapCard {
 /** Where a wiki address leads: a hit to open, or words to search for. */
 export interface LinkTarget { hit: Hit | null; query: string | null }
 
-const mock = () => import('./mock');
-const call = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
-  inApp ? invoke<T>(cmd, args) : (await mock()).answer(cmd, args) as T;
-
 export const data = {
   status: () => call<Status>('data_status'),
   update: () => call<Status>('data_update'),
@@ -67,24 +62,12 @@ export const isWikiUrl = (s: string) => /^\s*(https?:\/\/)?(www\.)?aqwwiki\.wiki
 
 /** What Ctrl+Shift+Q read from the game's quest window. */
 export interface QuestRead { hit: Hit | null; query: string | null; message: string | null }
-export function onQuestRead(fn: (r: QuestRead) => void) {
-  if (!inApp) return () => {};
-  const p = listen<QuestRead>('quest-read', e => fn(e.payload));
-  return () => { p.then(un => un()); };
-}
+export const onQuestRead = (fn: (r: QuestRead) => void) => listenTo('quest-read', fn);
 
 /** A wiki address handed to the app, shown in the panel. */
-export function onWikiLink(fn: (url: string) => void) {
-  if (!inApp) return () => {};
-  const p = listen<string>('wiki-link', e => fn(e.payload));
-  return () => { p.then(un => un()); };
-}
+export const onWikiLink = (fn: (url: string) => void) => listenTo('wiki-link', fn);
 
-export function onProgress(fn: (p: Progress) => void) {
-  if (!inApp) return () => {};
-  const p = listen<Progress>('data-progress', e => fn(e.payload));
-  return () => { p.then(un => un()); };
-}
+export const onProgress = (fn: (p: Progress) => void) => listenTo('data-progress', fn);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** 2026-12-17 → 17 Dec 2026 */
@@ -100,11 +83,5 @@ export function hitIcon(h: { kind: Kind; detail?: string }) {
   if (h.kind === 'quest') return 'guide';
   if (h.kind === 'location') return 'boss';
   if (h.kind === 'shop' || h.kind === 'page') return 'wiki';
-  switch (h.detail) {
-    case 'Helm': return 'helm';
-    case 'Cape': return 'cape';
-    case 'Armor': case 'Class': return 'class';
-    case 'Item': case 'Pet': case 'House': case 'House item': case 'Necklace': return 'bag';
-    default: return 'weapon';
-  }
+  return iconFor(h.detail);
 }

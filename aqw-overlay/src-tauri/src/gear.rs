@@ -282,9 +282,11 @@ impl Gear {
         })
     }
 
-    pub fn items(&self) -> Res<Vec<GearItem>> {
+    /// Everything synced, or only classes (kind "Class"), which is all the card needs.
+    pub fn items(&self, classes_only: bool) -> Res<Vec<GearItem>> {
         let c = self.db.lock().map_err(err)?;
-        let mut st = c.prepare("SELECT name, kind, count, bank, ac, member, added FROM gear ORDER BY kind, name").map_err(err)?;
+        let filter = if classes_only { " WHERE kind LIKE '%class%'" } else { "" };
+        let mut st = c.prepare(&format!("SELECT name, kind, count, bank, ac, member, added FROM gear{filter} ORDER BY kind, name")).map_err(err)?;
         let rows = st.query_map([], |r| Ok(GearItem {
             name: r.get(0)?, kind: r.get(1)?, count: r.get(2)?, bank: r.get(3)?, ac: r.get(4)?, member: r.get(5)?, added: r.get(6)?,
         })).map_err(err)?;

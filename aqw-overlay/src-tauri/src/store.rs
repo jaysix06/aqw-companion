@@ -95,8 +95,11 @@ impl Store {
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(err)?;
+        let data = open_data(&dir.join("data.db"));
+        // Older versions kept the downloaded JSON after importing it; it isn't read again.
+        if data.is_some() { let _ = std::fs::remove_dir_all(dir.join("dataset")); }
         Ok(Self {
-            data: Mutex::new(open_data(&dir.join("data.db"))),
+            data: Mutex::new(data),
             dir,
             cache: Mutex::new(cache),
             http,
@@ -231,6 +234,8 @@ impl Store {
         let live = self.dir.join("data.db");
         std::fs::rename(&next, &live).map_err(err)?;
         *guard = open_data(&live);
+        // The downloaded JSON (about 50 MB) is only read by the import: don't keep it.
+        let _ = std::fs::remove_dir_all(&raw);
         progress(Progress { stage: "done", done: total, total, file: String::new() });
         Ok(())
     }

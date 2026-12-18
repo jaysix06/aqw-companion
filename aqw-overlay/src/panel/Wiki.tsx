@@ -1,18 +1,14 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import {
-  count, data, hitIcon, isWikiUrl, niceDate,
-  type Hit, type ItemDetail, type MapCard, type QuestCard, type QuestPage, type SavedPage, type Thing, type WikiPage,
+  count, data, hitIcon, niceDate,
+  type Hit, type MapCard, type QuestCard, type QuestPage, type Thing, type WikiPage,
 } from '../lib/data';
 import { items, SOURCE_ICON, type Source } from '../lib/items';
-import { copyText, Icon, ItemIcon, Loading } from '../lib/ui';
+import { copyText, Icon, iconFor, ItemIcon, Loading, Row, showToast } from '../lib/ui';
+import { call } from '../lib/host';
 import type { useDataStatus } from './useData';
 
 type Data = ReturnType<typeof useDataStatus>;
-const Row = ({ icon, name, children, onClick, sel }: { icon: string; name: ReactNode; children?: ReactNode; onClick?: () => void; sel?: boolean }) => (
-  <li className={sel ? 'sel' : ''}>{onClick
-    ? <button className="r" onClick={onClick}><ItemIcon name={icon} /><span className="nm">{name}</span>{children}</button>
-    : <div className="r"><ItemIcon name={icon} /><span className="nm">{name}</span>{children}</div>}</li>
-);
 
 export function DataEmpty({ d }: { d: Data }) {
   return (
@@ -21,7 +17,7 @@ export function DataEmpty({ d }: { d: Data }) {
       <h3>{d.busy ? d.step || 'Working' : 'Download the wiki data'}</h3>
       <p>{d.busy
         ? 'This takes about a minute. You can keep playing; the panel fills in when it finishes.'
-        : 'Search 47,000 items, 10,000 quests and every map offline. About 49 MB from the AQWikiTools project on GitHub, saved on this PC.'}</p>
+        : 'Search every item, quest and map offline. The data comes from the AQWikiTools project on GitHub and is saved on this PC.'}</p>
       {d.error && <p className="err" role="alert">{d.error}</p>}
       <button className="btn pri" onClick={d.update} disabled={d.busy}>{d.busy ? 'Downloading' : d.error ? 'Try again' : 'Download wiki data'}</button>
     </div></div>
@@ -42,76 +38,9 @@ const BADGE_CLASS: Record<string, string> = { AC: 'ac', Legend: 'legend', Rare: 
 export const Badges = ({ list }: { list: string[] }) => list.length
   ? <span className="badges">{list.map(b => <span key={b} className={'bdg ' + (BADGE_CLASS[b] ?? '')}>{b}</span>)}</span> : null;
 
-/** Live search, the saved-pages list and one open card. Tabs: Results, Saved, and the open card. */
-export function Wiki({ query, setQuery, view, setView, setTabs, d, link }: {
-  query: string; setQuery: (q: string) => void; view: number; setView: (v: number) => void; setTabs: (t: [string, number?][]) => void; d: Data;
-  link: WikiOpen | null;
-}) {
-  const [hits, setHits] = useState<Hit[]>([]);
-  const [saved, setSaved] = useState<SavedPage[]>([]);
-  const [open, setOpen] = useState<Hit | null>(null);
-  const [back, setBack] = useState<Hit[]>([]);
-  /** Why a quest lookup came up empty, shown until the next search. */
-  const [note, setNote] = useState<string | null>(null);
-  const q = query.trim();
-
-  useEffect(() => {
-    if (!d.status?.ready || !q) { setHits([]); return; }
-    let live = true;
-    // A wiki address typed or pasted in opens what it points to.
-    if (isWikiUrl(q)) {
-      data.openLink(q).then(t => {
-        if (!live || !t) return;
-        if (t.hit) { setQuery(''); setBack([]); show(t.hit); } else if (t.query) setQuery(t.query);
-      }).catch(() => {});
-      return () => { live = false; };
-    }
-    const t = setTimeout(() => data.search(q).then(h => { if (live) { setHits(h); setView(0); } }).catch(() => {}), 140);
-    return () => { live = false; clearTimeout(t); };
-  }, [q, d.status?.ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (view === 1) data.saved().then(setSaved).catch(() => {}); }, [view, d.status?.saved_pages]);
-  useEffect(() => {
-    setTabs([[q ? 'Results' : 'Search', q ? hits.length : undefined], ['Saved', d.status?.saved_pages ?? 0], ...(open ? [[tabName(open)] as [string]] : [])]);
-  }, [q, hits.length, d.status?.saved_pages, open]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A link from the game: open it as a fresh start.
-  useEffect(() => {
-    if (!link) return;
-    setNote(link.message);
-    if (link.hit) { setBack([]); show(link.hit); } else if (link.query) setView(0);
-  }, [link?.at]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function show(h: Hit, from?: Hit | null) { if (from) setBack(b => [...b.slice(-20), from]); setOpen(h); setView(2); }
-  const follow = (h: Hit) => show(h, open);
-  const followSlug = async (slug: string) => {
-    const hit = await data.findSlug(slug).catch(() => null);
-    show(hit ?? { kind: 'page', id: 0, name: slug.replace(/^\//, '').replace(/-/g, ' '), detail: 'Wiki page', slug }, open);
-  };
-
-  if (!d.status) return null;
-  if (!d.status.ready) return <DataEmpty d={d} />;
-
-  if (view === 2 && open) return <Article key={open.kind + open.id + open.slug} hit={open} follow={follow} followSlug={followSlug}
-    goBack={back.length ? () => { setOpen(back[back.length - 1]); setBack(b => b.slice(0, -1)); } : undefined} onSaved={d.refresh} />;
-
-  if (view === 1) return saved.length
-    ? <div className="list scroll"><ul className="rows">{saved.map(p =>
-        <Row key={p.slug} icon="wiki" name={p.title} onClick={() => followSlug('/' + p.slug)}><span className="kv">Saved<b>{niceDate(p.saved)}</b></span></Row>)}</ul></div>
-    : <div className="empty"><div><Icon name="wiki" className="big icon" /><h3>No pages saved yet</h3><p>Pages you open are saved here, so they work without internet.</p></div></div>;
-
-  const noteBar = note && <p className="read-note" role="status"><Icon name="guide" />{note}<button className="btn" onClick={() => setNote(null)}>OK</button></p>;
-  if (!q) return (<>{noteBar}
-    <div className="empty"><div><Icon name="wiki" className="big icon" /><h3>Search the wiki</h3>
-      <p>Type a quest, item, class, map or merge shop, or paste a wiki link. Or open a quest in the game and press Ctrl+Shift+Q. {count(d.status.items)} items and {count(d.status.quests)} quests are on this PC, updated {niceDate(d.status.updated)}.</p></div></div>
-  </>);
-  if (isWikiUrl(q)) return <div className="empty"><div><h3>Opening the link</h3></div></div>;
-  if (!hits.length) return <>{noteBar}<div className="empty"><div><h3>Nothing matches "{q}"</h3><p>Try fewer or shorter words, like "necro sword".</p></div></div></>;
-  return <>{noteBar}<div className="list scroll"><ul className="rows">{hits.map(h =>
-    <Row key={h.kind + h.id + h.name} icon={hitIcon(h)} name={h.name} onClick={() => { setBack([]); show(h); setNote(null); }}><span className="kv">{h.detail}</span></Row>)}</ul></div></>;
-}
-
 const isQuestPage = (h: Hit) => h.kind === 'quest' && h.detail === 'Quest page';
-const tabName = (h: Hit) => isQuestPage(h) ? 'Quests' : h.kind === 'quest' ? 'Quest' : h.kind === 'location' ? 'Map' : h.kind === 'item' || h.kind === 'class' ? 'Item' : 'Page';
-const itemHit = (t: { item_id: number | null; name: string; slug: string | null }): Hit | null =>
+export const tabName = (h: Hit) => isQuestPage(h) ? 'Quests' : h.kind === 'quest' ? 'Quest' : h.kind === 'location' ? 'Map' : h.kind === 'item' || h.kind === 'class' ? 'Item' : 'Page';
+export const itemHit = (t: { item_id: number | null; name: string; slug: string | null }): Hit | null =>
   t.item_id == null ? null : { kind: 'item', id: t.item_id, name: t.name, detail: 'Item', slug: t.slug ?? '' };
 const sameJoin = (a?: string | null, b?: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -121,6 +50,11 @@ function Head({ icon, name, sub, badges, goBack, children }: { icon: string; nam
     {children}{goBack && <button className="btn" onClick={goBack}>Back</button>}</div>;
 }
 
+/** Open the page on the AQW Wiki in your browser (the extension leaves that tab alone). */
+export const WikiBtn = ({ slug }: { slug: string }) =>
+  <button className="btn" title="Open this page on the AQW Wiki in your browser" onClick={() => call('open_wiki', { slug }).catch(e => showToast(String(e)))}>
+    <Icon name="link" />Open on wiki</button>;
+
 /** The big "where it is" strip: the map's name and its /join. */
 function Where({ label, name, join, onOpen }: { label: string; name: string | null; join: string | null; onOpen?: () => void }) {
   if (!name && !join) return null;
@@ -129,13 +63,13 @@ function Where({ label, name, join, onOpen }: { label: string; name: string | nu
     <JoinBtn join={join} /></div>;
 }
 
-function Article({ hit, follow, followSlug, goBack, onSaved }: {
+/** A quest, quest list, map, shop or page. Items open on their own card in Search.tsx. */
+export function Article({ hit, follow, followSlug, goBack, onSaved }: {
   hit: Hit; follow: (h: Hit) => void; followSlug: (slug: string) => void; goBack?: () => void; onSaved: () => void;
 }) {
   const body = hit.kind === 'quest' && !isQuestPage(hit) ? <QuestView id={hit.id} follow={follow} followSlug={followSlug} goBack={goBack} />
     : isQuestPage(hit) ? <QuestPageView hit={hit} follow={follow} goBack={goBack} />
     : hit.kind === 'location' ? <MapView id={hit.id} followSlug={followSlug} goBack={goBack} />
-    : hit.kind === 'item' || hit.kind === 'class' ? <ItemView hit={hit} followSlug={followSlug} goBack={goBack} />
     : <Head icon={hitIcon(hit)} name={hit.name} sub={hit.detail} goBack={goBack} />;
   const plain = hit.kind === 'shop' || hit.kind === 'page';
   return <div className="article scroll">{body}<FullPage slug={hit.slug} startOpen={plain} followSlug={followSlug} onSaved={onSaved} /></div>;
@@ -163,14 +97,11 @@ function QuestView({ id, follow, followSlug, goBack }: { id: number; follow: (h:
   </>;
 }
 
-const catIcon = (c?: string | null) => !c ? 'bag' : /helm|hood/.test(c) ? 'helm' : /cape/.test(c) ? 'cape'
-  : /class|armor/.test(c) ? 'class' : /sword|axe|dagger|staff|wand|mace|polearm|bow|gun|gauntlet|whip|scythe|weapon/.test(c) ? 'weapon' : 'bag';
-
 /** An item row: its name opens the item, with its badges beside it. */
 function ThingRow({ t, follow, line2, children }: { t: Thing; follow: (h: Hit) => void; line2?: ReactNode; children?: ReactNode }) {
   const h = itemHit(t);
   const name = <>{t.name}<Badges list={t.badges} /></>;
-  return <li><div className="r"><ItemIcon name={catIcon(t.category)} />
+  return <li><div className="r"><ItemIcon name={iconFor(t.category)} />
     <span className="nm">{h ? <button className="link" onClick={() => follow(h)}>{name}</button> : name}{line2}</span>{children}</div></li>;
 }
 
@@ -262,46 +193,6 @@ function MapView({ id, followSlug, goBack }: { id: number; followSlug: (slug: st
   </>;
 }
 
-// ---------------------------------------------------------------- item
-
-function ItemView({ hit, followSlug, goBack }: { hit: Hit; followSlug: (slug: string) => void; goBack?: () => void }) {
-  const [item, setItem] = useState<ItemDetail | null>(null);
-  const [src, setSrc] = useState<Source[] | null>(null);
-  /** Still adding places from the wiki page, after the downloaded data's. */
-  const [more, setMore] = useState(true);
-  useEffect(() => {
-    let live = true;
-    setSrc(null); setMore(true);
-    data.item(hit.id).then(i => live && setItem(i)).catch(() => {});
-    const stop = items.sourcesInTwo(hit.id, s => { setSrc(s.sources); setMore(s.wiki === 'later'); }, () => { setSrc([]); setMore(false); });
-    return () => { live = false; stop(); };
-  }, [hit.id]);
-  // Until the wiki page is in, leave out a shop the data can't name.
-  const listed = src && (more ? src.filter(s => !vague(s)) : src);
-  const facts = item && [item.damage && `Damage ${item.damage}`, item.bonus_pct && `+${item.bonus_pct}% vs ${item.bonus_vs === 'All' ? 'all monsters' : item.bonus_vs}`,
-    item.category.replace(/-/g, ' ')].filter(Boolean).join(', ');
-  return <>
-    <Head icon={hitIcon(hit)} name={item?.name ?? hit.name} badges={item?.tags} sub={facts || hit.detail} goBack={goBack} />
-    {item?.description && <p className="lede">{item.description}</p>}
-    <h3 className="sec">Where to get it</h3>
-    {src === null && <Loading text="Looking up where to get it." />}
-    {listed && !listed.length && !more && <p className="note">No place in the data or on its wiki page. It may be rare or retired.</p>}
-    {listed && more && <Loading text={listed.length ? 'Checking the wiki page for more places.' : src!.some(vague) ? 'Finding which shop sells it, on its wiki page.' : 'Nothing in the downloaded data. Checking the wiki page.'} />}
-    {listed && listed.length > 0 && <ul className="rows">{listed.map((s, i) => {
-      const w = wayOf(s);
-      const needs = s.needs.slice(0, 4).map(n => `${n.name} x${count(n.qty)}`).join(', ');
-      return <li key={i}><div className="r"><ItemIcon name={w.icon} />
-        <span className="nm">{s.slug ? <button className="link" onClick={() => followSlug(s.slug!)}>{w.how}</button> : w.how}
-          {(w.map || needs) && <span className="line2">{[w.map, needs && `Needs ${needs}${s.needs.length > 4 ? '…' : ''}`].filter(Boolean).join('. ')}</span>}</span>
-        <JoinBtn join={w.join} /></div></li>;
-    })}</ul>}
-    {item?.price && <p className="note">Price: {item.price}</p>}
-    {item?.drop_rate && <p className="note">Drop rate: {item.drop_rate}, from the AQWikiTools rate list.</p>}
-    {/* Their own section, last: they wait for the places above to finish first. */}
-    <Pictures slug={hit.slug} name={item?.name ?? hit.name} start={src !== null && !more} />
-  </>;
-}
-
 // ---------------------------------------------------------------- pictures
 
 export interface Picture { src: string; label: string | null }
@@ -321,7 +212,7 @@ export function picturesOf(html: string): Picture[] {
 /** The item's pictures, in their own section. The loader holds their place until the
  * pictures have downloaded; it only starts once `start` says the places above are done,
  * so what's already on this PC comes first. */
-function Pictures({ slug, name, start }: { slug: string; name: string; start: boolean }) {
+export function Pictures({ slug, name, start }: { slug: string; name: string; start: boolean }) {
   const [pics, setPics] = useState<Picture[] | null>(null);
   /** Pictures that downloaded, and ones that couldn't. */
   const [done, setDone] = useState<Record<string, boolean>>({});
@@ -352,7 +243,7 @@ function Pictures({ slug, name, start }: { slug: string; name: string; start: bo
 // ---------------------------------------------------------------- the wiki's own page
 
 /** The wiki page as the wiki has it, folded away unless there's nothing better to show. */
-function FullPage({ slug, startOpen, followSlug, onSaved }: { slug: string; startOpen: boolean; followSlug: (slug: string) => void; onSaved: () => void }) {
+export function FullPage({ slug, startOpen, followSlug, onSaved }: { slug: string; startOpen: boolean; followSlug: (slug: string) => void; onSaved: () => void }) {
   const [shown, setShown] = useState(startOpen);
   const [page, setPage] = useState<WikiPage | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -367,7 +258,7 @@ function FullPage({ slug, startOpen, followSlug, onSaved }: { slug: string; star
     if (href?.startsWith('#wiki:')) { e.preventDefault(); followSlug(href.slice(6)); }
   };
   if (!slug) return null;
-  if (!shown) return <button className="btn full-page" onClick={() => setShown(true)}>Show the full wiki page</button>;
+  if (!shown) return <div className="full-page"><button className="btn" onClick={() => setShown(true)}>Show the full wiki page</button><WikiBtn slug={slug} /></div>;
   return <>
     <h3 className="sec">From the AQW Wiki</h3>
     {loading && !page && <Loading text="Loading the wiki page." />}
@@ -375,7 +266,7 @@ function FullPage({ slug, startOpen, followSlug, onSaved }: { slug: string; star
     {page && <>
       <div className="wiki-html" onClick={link} dangerouslySetInnerHTML={{ __html: page.html }} />
       <p className="note">{page.stale ? "Couldn't reach the wiki, so this is the copy saved " : 'Saved '}{niceDate(page.saved)} from the AQW Wiki, shared under CC BY-SA 3.0.{' '}
-        <button className="btn" onClick={() => load(true)} disabled={loading}>{loading ? 'Refreshing' : 'Refresh'}</button></p>
+        <button className="btn" onClick={() => load(true)} disabled={loading}>{loading ? 'Refreshing' : 'Refresh'}</button> <WikiBtn slug={slug} /></p>
     </>}
   </>;
 }

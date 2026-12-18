@@ -1,18 +1,14 @@
 // Builds: the enhancements you've unlocked, which of a class's setups you can use now,
 // your weapons ranked by damage bonus, and the guide's progression checklist.
-import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { inApp, useShared } from './host';
-import { key, listenTo, type ClassGuide, type Setup } from './guides';
+import { call, listenTo, useShared } from './host';
+import { key, type ClassGuide, type Setup } from './guides';
 import type { Progress } from './data';
 
 export interface Enhancement { group: string; slot: 'Weapon' | 'Helm' | 'Cape' | ''; name: string; summary: string; notes: string[] }
 export interface Step { band: string; column: string; name: string; mark: 'required' | 'recommended' | 'optional' | 'skip' | '' }
 export interface BuildGuide { enhancements: Enhancement[]; progression: Step[] }
 export interface OwnedWeapon { name: string; kind: string; bank: boolean; item_id: number | null; bonus_pct: number | null; bonus_vs: string | null; damage: string | null }
-
-const mock = () => import('./mock-builds');
-const call = async <T>(cmd: string): Promise<T> => inApp ? invoke<T>(cmd) : (await mock()).answer(cmd) as T;
 
 export const buildsApi = {
   guide: () => call<BuildGuide>('build_guide'),
@@ -111,8 +107,11 @@ export const COLUMN: Record<string, { label: string; icon: string }> = {
 };
 export const columnOf = (s: Step) => COLUMN[key(s.column)] ?? { label: s.column, icon: 'guide' };
 
-/** Builds data shared by the card and panel: the guide's lists, your ticks, your weapons. */
-export function useBuilds() {
+/**
+ * Builds data shared by the card and panel: the guide's lists, your ticks, your weapons.
+ * The card passes `withWeapons` false: ranking every synced weapon is panel-only work.
+ */
+export function useBuilds(withWeapons = true) {
   const [guide, setGuide] = useState<BuildGuide>({ enhancements: [], progression: [] });
   const [weapons, setWeapons] = useState<OwnedWeapon[] | null>(null);
   const [unlockedList, setUnlockedList] = useShared<string[]>('unlocked', []);
@@ -121,12 +120,14 @@ export function useBuilds() {
   const loadGuide = useCallback(() => { buildsApi.guide().then(setGuide).catch(() => {}); }, []);
   const loadWeapons = useCallback(() => { buildsApi.weapons().then(setWeapons).catch(() => setWeapons([])); }, []);
   useEffect(() => {
-    loadGuide(); loadWeapons();
+    loadGuide();
     const offG = listenTo<Progress>('guides-progress', p => { if (p.stage === 'done') loadGuide(); });
+    if (!withWeapons) return offG;
+    loadWeapons();
     const offW = listenTo('gear-changed', loadWeapons);
     const offD = listenTo<Progress>('data-progress', p => { if (p.stage === 'done') loadWeapons(); });
     return () => { offG(); offW(); offD(); };
-  }, [loadGuide, loadWeapons]);
+  }, [loadGuide, loadWeapons, withWeapons]);
 
   const unlocked = useMemo(() => new Set(unlockedList), [unlockedList]);
   const done = useMemo(() => new Set(doneList), [doneList]);

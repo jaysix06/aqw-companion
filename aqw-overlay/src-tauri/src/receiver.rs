@@ -97,7 +97,10 @@ pub fn router(app: AppHandle) -> Router {
 
 pub fn start(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let set = |why: Option<String>| { if let Ok(mut r) = app.state::<Gear>().receiver.lock() { *r = why; } };
+        let set = |why: Option<String>| {
+            if let Some(w) = &why { crate::log::line(w); }
+            if let Ok(mut r) = app.state::<Gear>().receiver.lock() { *r = why; }
+        };
         let port = gear::port();
         match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
             Ok(l) => {

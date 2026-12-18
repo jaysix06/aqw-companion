@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AQW Companion Sync",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Sends the inventory your AQW Account Manager page shows to the AQW Companion app on this PC when you click Sync, and opens the AQW Wiki pages the game opens in the app.",
   "permissions": [
     "storage",

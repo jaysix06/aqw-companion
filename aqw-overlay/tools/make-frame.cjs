@@ -1,10 +1,10 @@
 // Pixel-art window frame, drawn like the icons: 1 art pixel = 2 CSS pixels, dark outline,
-// gold lit from the top-left. Writes public/frame/:
+// gold lit from the top-left. Writes mockup/frame/ (the old mockup's frame):
 //   rim.svg      a 9-slice for CSS border-image: stepped round corners, banded gold rim, dark body
 //   corner-*.svg the gold ornaments on the four corners (the close button sits on the top-right one)
 // Run: node tools/make-frame.cjs
 const fs = require('fs'), path = require('path');
-const OUT = [path.resolve(__dirname, '..', 'public', 'frame'), path.resolve(__dirname, '..', 'mockup', 'frame')];
+const OUT = [path.resolve(__dirname, '..', 'mockup', 'frame')];   // the app itself uses tools/make-pixel.cjs
 const PX = 2;                                    // CSS pixels per art pixel
 const C = {
   out: '#1E1508',                                // outline

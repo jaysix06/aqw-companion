@@ -23,13 +23,30 @@ pub struct GameWindow {
 pub struct Rect { pub left: i32, pub top: i32, pub right: i32, pub bottom: i32 }
 
 /// Overlay settings that the Rust side needs before any page loads, saved as settings.json.
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Settings {
     pub dock: bool,
     /// The window you picked, found again by title and program after a restart.
     pub dock_title: Option<String>,
     pub dock_process: Option<String>,
     pub click_through: bool,
+    /// Hotkeys you changed, by id ("start", "resync"...). Missing ones use their default.
+    #[serde(default)]
+    pub hotkeys: std::collections::BTreeMap<String, String>,
+    /// Show the boss card beside the game. On unless you turn it off.
+    #[serde(default = "yes")]
+    pub show_card: bool,
+    /// The panel's close button hides it in the tray instead of quitting.
+    #[serde(default)]
+    pub close_to_tray: bool,
+}
+
+fn yes() -> bool { true }
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { dock: false, dock_title: None, dock_process: None, click_through: false, hotkeys: Default::default(), show_card: true, close_to_tray: false }
+    }
 }
 
 /// How likely a window is the game: the Artix launcher first, then a window titled
@@ -166,7 +183,10 @@ pub struct Dock {
 }
 
 #[derive(Serialize, Clone)]
-pub struct Status { pub dock: bool, pub click_through: bool, pub following: Option<GameWindow>, pub wanted: Option<String> }
+pub struct Status {
+    pub dock: bool, pub click_through: bool, pub following: Option<GameWindow>, pub wanted: Option<String>,
+    pub show_card: bool, pub close_to_tray: bool,
+}
 
 impl Dock {
     pub fn open(dir: &std::path::Path) -> Self {
@@ -187,21 +207,25 @@ impl Dock {
             dock: s.dock, click_through: s.click_through,
             following: self.following.lock().ok().and_then(|f| f.clone()),
             wanted: s.dock_title.clone().or(s.dock_process.clone()),
+            show_card: s.show_card, close_to_tray: s.close_to_tray,
         }
     }
 }
 
 /// Every quarter second while docking is on: find the game window, and move the card
-/// when the game (or the card's size) has changed. Nothing happens while it's off.
+/// when the game (or the card's size) has changed. While it's off, it only looks once a
+/// second to see whether it was turned on.
 pub fn start(app: AppHandle, card_label: &'static str) {
     std::thread::spawn(move || {
         let mut target: Option<isize> = None;
         let mut wanted: Option<Settings> = None;
         let mut last: Option<(Rect, (u32, u32))> = None;
+        let mut idle = false;
         loop {
-            std::thread::sleep(Duration::from_millis(250));
+            std::thread::sleep(Duration::from_millis(if idle { 1000 } else { 250 }));
             let dock = app.state::<Dock>();
             let s = dock.get();
+            idle = !s.dock;
             if !s.dock {
                 if target.take().is_some() { set_following(&app, None); }
                 last = None;

@@ -1,9 +1,7 @@
 // The two community guides and your own combos: typed calls into the Rust store, a
 // shared loader for both windows, and the small rules that join guides together.
 import { useCallback, useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
-import { inApp } from './host';
+import { call, listenTo } from './host';
 import type { Progress } from './data';
 
 export interface Stat { name: string; stars: number }
@@ -27,10 +25,6 @@ export interface BossGuide {
 export interface GuidesStatus { ready: boolean; updated: string | null; classes: number; bosses: number; as_text: number; busy: boolean; sources: { name: string; url: string }[] }
 export interface UserCombo { id: number; class_key: string; boss_key: string | null; name: string; keys: string; repeat: boolean; note: string; updated: string }
 
-const mock = () => import('./mock-guides');
-const call = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
-  inApp ? invoke<T>(cmd, args) : (await mock()).answer(cmd, args) as T;
-
 export const guides = {
   status: () => call<GuidesStatus>('guides_status'),
   update: () => call<GuidesStatus>('guides_update'),
@@ -42,12 +36,6 @@ export const guides = {
   bossNote: (bossKey: string) => call<string>('boss_note', { bossKey }),
   saveBossNote: (bossKey: string, note: string) => call<void>('save_boss_note', { bossKey, note }),
 };
-
-export function listenTo<T>(event: string, fn: (p: T) => void) {
-  if (!inApp) return () => {};
-  const p = listen<T>(event, e => fn(e.payload));
-  return () => { p.then(un => un()); };
-}
 
 /** Lowercase letters and digits, as the Rust side matches names. */
 export const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -108,13 +96,22 @@ export function parseCombo(keys: string): number[][] {
   return out;
 }
 
+type BossRating = { role: string; stars: number };
+/** Each boss's best rating per class, worked out once per loaded guide (lists sort by it often). */
+const ratingCache = new WeakMap<BossGuide, Map<string, BossRating>>();
+
 /** A class's best rating for a boss across the boss guide's roles. */
-export function bossRating(boss: BossGuide, classKey: string): { role: string; stars: number } | null {
-  let best: { role: string; stars: number } | null = null;
-  for (const r of boss.ratings) for (const c of r.classes) {
-    if (key(c.name) === classKey && (!best || c.stars > best.stars)) best = { role: r.role, stars: c.stars };
+export function bossRating(boss: BossGuide, classKey: string): BossRating | null {
+  let m = ratingCache.get(boss);
+  if (!m) {
+    m = new Map();
+    for (const r of boss.ratings) for (const c of r.classes) {
+      const k = key(c.name), had = m.get(k);
+      if (!had || c.stars > had.stars) m.set(k, { role: r.role, stars: c.stars });
+    }
+    ratingCache.set(boss, m);
   }
-  return best;
+  return m.get(classKey) ?? null;
 }
 
 /** The class guide's own rating for a boss, by its short boss names ("Temple", "Grim Chall"). */
@@ -123,6 +120,13 @@ export function classRatingFor(cls: ClassGuide, boss: BossGuide): number | null 
   const hit = cls.boss_ratings.find(r => { const k = key(r.name); return k.length > 0 && names.some(n => n.startsWith(k) || n.endsWith(k)); });
   return hit ? hit.stars : null;
 }
+
+/** The panel's tabs for the boss you picked, by index (the card opens Timers). */
+export const BOSS_TAB = { classes: 0, group: 1, mechanics: 2, timers: 3, notes: 4 } as const;
+
+/** Bosses you picked lately, newest first: the card's dropdown lists them first and F7 cycles them. */
+export const RECENT_BOSSES = 'recentBosses';
+export const withRecent = (list: string[], key: string) => [key, ...list.filter(k => k !== key)].slice(0, 6);
 
 export const GEAR_SLOTS = ['Class', 'Weapon', 'Helm', 'Cape', 'Potions'] as const;
 export const SLOT_ICON: Record<(typeof GEAR_SLOTS)[number], string> = { Class: 'class', Weapon: 'weapon', Helm: 'helm', Cape: 'cape', Potions: 'potion' };

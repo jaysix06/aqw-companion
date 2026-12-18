@@ -3,6 +3,7 @@
 // Shapes are described as geometry, rasterised, shaded and outlined here,
 // then written as crisp SVGs to mockup/icons/. Run: node tools/make-icons.cjs
 const fs = require('fs'), path = require('path');
+const { toPaths } = require('./pixel-svg.cjs');
 const N = 20, OUT_COLOR = '#1A120A';
 const OUT_DIRS = [path.resolve(__dirname, '..', 'public', 'icons'), path.resolve(__dirname, '..', 'mockup', 'icons')];
 
@@ -97,7 +98,7 @@ function toSVG(grid) {
     let w = 1; while (x + w < N && grid[y][x + w] === c) w++;
     rects += `<rect x="${x}" y="${y}" width="${w}" height="1" fill="${c}"/>`; x += w;
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${N} ${N}" width="40" height="40" shape-rendering="crispEdges">${rects}</svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${N} ${N}" width="40" height="40" shape-rendering="crispEdges">${toPaths(rects)}</svg>\n`;
 }
 
 // a bold X placed by hand: two 3px-wide arms crossing in the middle, rows 6 to 13
@@ -222,6 +223,26 @@ const I = {
 
   // gold star: owned badge and ratings
   star: { layers: [{ pal: P.gold, shape: star(10, 10.8, 9.4, 3.9), dark: 0.25 }] },
+
+  // speaker with two sound waves: the attack warning sound
+  sound: { layers: [
+    { pal: P.steel, shape: any(rect(2, 7, 4.2, 6), poly([[5.6, 7.2], [11, 2.4], [11, 17.6], [5.6, 12.8]])) },
+    { pal: P.gold, shape: any(ring(10.6, 10, 3.6, 5.2, 300, 60), ring(10.6, 10, 6.6, 8.2, 305, 55)), flat: 1 },
+  ] },
+
+  // glowing red dot: recording a boss's timers
+  record: { layers: [
+    { pal: P.rim, shape: ell(10, 10, 8.6, 8.6), dark: 0.2 },
+    { pal: P.ember, shape: ell(10, 10, 6.2, 6.2), edge: true, dark: 0.15 },
+  ], details: [{ px: [[7, 7], [8, 7], [7, 8]], c: '#FFE4DE' }] },
+
+  // globe: open a page in your web browser
+  link: { layers: [
+    { pal: P.cyan, shape: ell(10, 10, 8.6, 8.6), dark: 0.2 },
+  ], details: [{ from: [10, 2], to: [10, 18], c: P.cyan[2] }, { from: [2, 10], to: [18, 10], c: P.cyan[2] },
+    { from: [4, 6], to: [16, 6], c: P.cyan[2] }, { from: [4, 14], to: [16, 14], c: P.cyan[2] },
+    { from: [7, 3], to: [6, 10], c: P.cyan[2] }, { from: [6, 10], to: [7, 17], c: P.cyan[2] },
+    { from: [13, 3], to: [14, 10], c: P.cyan[2] }, { from: [14, 10], to: [13, 17], c: P.cyan[2] }] },
 
   // flask: consumables (kept for later screens)
   potion: { layers: [
