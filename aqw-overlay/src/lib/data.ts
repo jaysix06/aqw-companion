@@ -4,7 +4,13 @@ import { call, listenTo } from './host';
 import { iconFor } from './ui';
 
 export interface Status { ready: boolean; updated: string | null; items: number; quests: number; locations: number; shops: number; saved_pages: number; busy: boolean }
-export interface Progress { stage: 'download' | 'import' | 'done' | 'failed'; done: number; total: number; file: string }
+/** A download's progress: file `done` of `total` is under way, and `part` (0 to 1) of it has arrived. */
+export interface Progress { stage: 'download' | 'import' | 'done' | 'failed'; done: number; total: number; file: string; part: number }
+
+/** How far along a download is, 0 to 100: the files take the first 90, reading them the rest. */
+export const percentOf = (p: Progress | null) => !p ? 0
+  : p.stage === 'download' ? Math.round(((p.done + Math.min(1, p.part)) / Math.max(1, p.total)) * 90)
+  : p.stage === 'import' ? 90 : 100;
 export type Kind = 'item' | 'class' | 'quest' | 'location' | 'shop' | 'page';
 export interface Hit { kind: Kind; id: number; name: string; detail: string; slug: string }
 export interface Ingredient { name: string; slug: string | null; qty: number }

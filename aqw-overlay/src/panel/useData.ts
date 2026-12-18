@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { data, onProgress, type Progress, type Status } from '../lib/data';
+import { data, onProgress, percentOf, type Progress, type Status } from '../lib/data';
 
 const LABEL: Record<string, string> = { WikiItems: 'items', Classes: 'classes', HardFarm: 'hard farms', drop_rates: 'drop rates', quests: 'quests', locations: 'maps', merge_shops: 'merge shops' };
 
@@ -21,7 +21,7 @@ export function useDataStatus() {
 
   const update = useCallback(async () => {
     setError(null);
-    setProgress({ stage: 'download', done: 0, total: 7, file: '' });
+    setProgress({ stage: 'download', done: 0, total: 7, file: '', part: 0 });
     try { setStatus(await data.update()); } catch (e) { setError(String(e)); }
     setProgress(null);
   }, []);
@@ -30,5 +30,5 @@ export function useDataStatus() {
   const step = !progress ? '' : progress.stage === 'download'
     ? `Downloading ${LABEL[progress.file] ?? 'data'} (${progress.done + 1} of ${progress.total})`
     : progress.stage === 'import' ? 'Building the search index' : 'Done';
-  return { status, busy, step, error, update, refresh };
+  return { status, busy, step, pct: percentOf(progress), error, update, refresh };
 }

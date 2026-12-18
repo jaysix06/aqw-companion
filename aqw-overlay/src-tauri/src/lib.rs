@@ -292,7 +292,7 @@ async fn data_update(app: AppHandle, store: tauri::State<'_, Store>) -> Cmd<stor
     let result = store.update(|p| { let _ = app.emit("data-progress", p); }).await;
     if let Err(e) = &result { log::line(&format!("wiki data download failed: {e}")); }
     if result.is_err() {
-        let _ = app.emit("data-progress", store::Progress { stage: "failed", done: 0, total: 0, file: String::new() });
+        let _ = app.emit("data-progress", store::Progress { stage: "failed", done: 0, total: 0, file: String::new(), part: 0.0 });
     }
     result
 }
@@ -380,7 +380,7 @@ async fn guides_update(app: AppHandle, guides: tauri::State<'_, Guides>) -> Cmd<
     let result = guides.update(|p| { let _ = app.emit("guides-progress", p); }).await;
     if let Err(e) = &result { log::line(&format!("guides download failed: {e}")); }
     if result.is_err() {
-        let _ = app.emit("guides-progress", store::Progress { stage: "failed", done: 0, total: 0, file: String::new() });
+        let _ = app.emit("guides-progress", store::Progress { stage: "failed", done: 0, total: 0, file: String::new(), part: 0.0 });
     }
     result
 }

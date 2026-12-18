@@ -1,5 +1,6 @@
 // Browser-preview stand-in for the Rust store. Never used inside the app.
 import type { Hit, ItemDetail, LocationDetail, MapCard, QuestCard, QuestPage, Status, Thing, WikiPage } from './data';
+import { mockDownload } from './host';
 
 let ready = new URLSearchParams(location.search).has('data');
 const status = (): Status => ({ ready, updated: ready ? '2026-12-17' : null, items: ready ? 47038 : 0, quests: ready ? 10140 : 0, locations: ready ? 1295 : 0, shops: ready ? 685 : 0, saved_pages: ready ? 1 : 0, busy: false });
@@ -69,7 +70,7 @@ export async function answer(cmd: string, a: Record<string, unknown> = {}): Prom
   await new Promise(r => setTimeout(r, 120));
   switch (cmd) {
     case 'data_status': return status();
-    case 'data_update': ready = true; return status();
+    case 'data_update': await mockDownload('data-progress', 7); ready = true; return status();
     case 'search': { const q = String(a.q).toLowerCase(); return hits.filter(h => q.split(/\W+/).every(w => h.name.toLowerCase().includes(w))); }
     case 'item_detail': return a.id === 2 ? aura : nsod;
     case 'location_detail': return shadowfall;

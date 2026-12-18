@@ -1,6 +1,7 @@
 // Browser-preview stand-in for the guides. Made-up sample content in the guides' shape,
 // so the screens can be checked without the app; none of it comes from the real guides.
 import type { BossGuide, ClassGuide, GuidesStatus, UserCombo } from './guides';
+import { mockDownload } from './host';
 
 let ready = new URLSearchParams(location.search).has('guides');
 const status = (): GuidesStatus => ({
@@ -52,7 +53,7 @@ const notes: Record<string, string> = {};
 export async function answer(cmd: string, a: Record<string, unknown> = {}): Promise<unknown> {
   switch (cmd) {
     case 'guides_status': return status();
-    case 'guides_update': await new Promise(r => setTimeout(r, 900)); ready = true; return status();
+    case 'guides_update': await mockDownload('guides-progress', 2, 90); ready = true; return status();
     case 'guide_classes': return ready ? classes : [];
     case 'guide_bosses': return ready ? bosses : [];
     case 'user_combos': return combos.filter(c => !a.classKey || c.class_key === a.classKey);

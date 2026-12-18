@@ -29,7 +29,28 @@ pub struct Status {
 }
 
 #[derive(Serialize, Clone)]
-pub struct Progress { pub stage: &'static str, pub done: u32, pub total: u32, pub file: String }
+pub struct Progress {
+    pub stage: &'static str, pub done: u32, pub total: u32, pub file: String,
+    /// How much of the file being downloaded has arrived, 0 to 1.
+    pub part: f32,
+}
+
+/// Read a download, telling `part` how much has arrived (0 to 1), at most every 2%. Where the size
+/// isn't sent (gzip or a generated file), it's guessed from `hint` bytes: it keeps rising, slower
+/// and slower, and never claims to be done before it is. Over `max` bytes is an error.
+pub(crate) async fn read_body(mut resp: reqwest::Response, max: usize, hint: u64, part: impl Fn(f32)) -> Result<Vec<u8>, String> {
+    let size = resp.content_length().filter(|&n| n > 0);
+    let mut body = Vec::with_capacity(size.unwrap_or(hint).min(max as u64) as usize);
+    let mut told = 0.0f32;
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        body.extend_from_slice(&chunk);
+        if body.len() > max { return Err("larger than expected".into()); }
+        let got = body.len() as f64;
+        let now = match size { Some(n) => (got / n as f64).min(1.0), None => got / (got + hint as f64) } as f32;
+        if now - told >= 0.02 { told = now; part(now); }
+    }
+    Ok(body)
+}
 
 #[derive(Serialize, Clone)]
 pub struct WikiPage { pub slug: String, pub title: String, pub html: String, pub saved: String, pub stale: bool }
@@ -208,16 +229,17 @@ impl Store {
         std::fs::create_dir_all(&raw).map_err(err)?;
         let total = import::FILES.len() as u32;
         for (i, name) in import::FILES.iter().enumerate() {
-            progress(Progress { stage: "download", done: i as u32, total, file: name.to_string() });
+            let at = |part: f32| progress(Progress { stage: "download", done: i as u32, total, file: name.to_string(), part });
+            at(0.0);
             let resp = self.http.get(format!("{DATASET_URL}{name}.json")).send().await
                 .map_err(|e| format!("Couldn't reach GitHub to download {name}: {e}"))?;
             if !resp.status().is_success() { return Err(format!("GitHub answered {} for {name}.", resp.status())); }
-            let bytes = resp.bytes().await.map_err(err)?;
-            if bytes.len() > MAX_FILE { return Err(format!("{name} is larger than expected; update skipped.")); }
+            let bytes = read_body(resp, MAX_FILE, 6 << 20, at).await
+                .map_err(|e| format!("Downloading {name} failed ({e}); update skipped."))?;
             serde_json::from_slice::<serde_json::Value>(&bytes).map_err(|_| format!("{name} isn't valid JSON; update skipped."))?;
             std::fs::write(raw.join(format!("{name}.json")), &bytes).map_err(err)?;
         }
-        progress(Progress { stage: "import", done: total, total, file: String::new() });
+        progress(Progress { stage: "import", done: total, total, file: String::new(), part: 1.0 });
 
         let next = self.dir.join("data.new.db");
         let _ = std::fs::remove_file(&next);
@@ -236,7 +258,7 @@ impl Store {
         *guard = open_data(&live);
         // The downloaded JSON (about 50 MB) is only read by the import: don't keep it.
         let _ = std::fs::remove_dir_all(&raw);
-        progress(Progress { stage: "done", done: total, total, file: String::new() });
+        progress(Progress { stage: "done", done: total, total, file: String::new(), part: 1.0 });
         Ok(())
     }
 

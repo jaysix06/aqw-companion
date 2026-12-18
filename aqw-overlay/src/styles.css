@@ -198,9 +198,8 @@ button.r:hover{background:rgba(255,255,255,.05)}
 .fr-head{display:flex;justify-content:space-between;gap:8px}
 .fr-part .line2{display:block;margin-top:3px;font-size:14px;font-weight:400;color:var(--mute)}
 .bar{height:10px;margin-top:8px;background:#121212;box-shadow:inset 0 1px 2px #000;overflow:hidden}
-.bar i{display:block;height:100%;background:linear-gradient(180deg,#E8C46A 0 3px,#B48A3C 3px);transition:width .4s steps(8)}
-.bar.going i{animation:barGo 1.2s steps(6) infinite alternate}
-@keyframes barGo{from{transform:translateX(-60%)}to{transform:translateX(160%)}}
+/* Fills from the left as the download arrives. */
+.bar i{display:block;width:0;height:100%;background:linear-gradient(180deg,#E8C46A 0 3px,#B48A3C 3px);transition:width .3s linear}
 .check{display:flex;align-items:center;gap:10px;color:#DADADA;cursor:pointer}
 /* Pixel checkbox: a sunken box, gold with a pixel tick when on. */
 .check input{-webkit-appearance:none;appearance:none;flex:none;width:24px;height:24px;margin:0;border:6px solid transparent;border-image:url("/pixel/sunk-plain.svg") 6 fill stretch;cursor:pointer}
@@ -324,7 +323,7 @@ table.skills td{padding:5px 6px;border-bottom:1px solid #242424;color:#DADADA}
 .r.tr.soon .t{color:#FF8A7D}
 .r.tr.past .nm,.r.tr.past .t{color:var(--mute)}
 @keyframes soonBlink{50%{filter:brightness(1.25)}}
-@media (prefers-reduced-motion:reduce){.r.tr.soon,.next-up.warn,.bar.going i{animation:none}}
+@media (prefers-reduced-motion:reduce){.r.tr.soon,.next-up.warn{animation:none}}
 .r select.pick{flex:none;max-width:300px;height:42px;font:inherit;font-size:16px;color:#fff;background:#0f0f0f;border:1px solid #3a3a3a;border-radius:8px;padding:0 10px}
 .r select.pick:focus{outline:none;border-color:var(--tab-gold)}
 .r select.pick option{background:#1b1b1b}

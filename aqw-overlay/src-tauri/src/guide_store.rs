@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::game::builds::{self, BuildGuide};
 use crate::game::guides::{self, BossGuide, ClassGuide};
-use crate::store::{today, Progress};
+use crate::store::{read_body, today, Progress};
 
 /// The sheets, by the ids in their share links. Exported as .xlsx in one request each.
 pub const SHEETS: [(&str, &str, &str); 2] = [
@@ -232,16 +232,17 @@ impl Guides {
         std::fs::create_dir_all(&raw).map_err(err)?;
         let total = SHEETS.len() as u32;
         for (i, (file, name, id)) in SHEETS.iter().enumerate() {
-            progress(Progress { stage: "download", done: i as u32, total, file: name.to_string() });
+            let at = |part: f32| progress(Progress { stage: "download", done: i as u32, total, file: name.to_string(), part });
+            at(0.0);
             let resp = self.http.get(format!("{}/export?format=xlsx", sheet_url(id))).send().await
                 .map_err(|e| format!("Couldn't reach Google Sheets for the {name}: {e}"))?;
             if !resp.status().is_success() { return Err(format!("Google Sheets answered {} for the {name}. Is it still shared publicly?", resp.status())); }
-            let bytes = resp.bytes().await.map_err(err)?;
-            if bytes.len() > MAX_FILE { return Err(format!("The {name} is larger than expected; update skipped.")); }
+            let bytes = read_body(resp, MAX_FILE, 1 << 20, at).await
+                .map_err(|e| format!("Downloading the {name} failed ({e}); update skipped."))?;
             if !bytes.starts_with(b"PK") { return Err(format!("Google didn't send a spreadsheet for the {name}; update skipped.")); }
             std::fs::write(raw.join(format!("{file}.xlsx")), &bytes).map_err(err)?;
         }
-        progress(Progress { stage: "import", done: total, total, file: String::new() });
+        progress(Progress { stage: "import", done: total, total, file: String::new(), part: 1.0 });
 
         let next = self.dir.join("guides.new.db");
         let (raw2, next2) = (raw.clone(), next.clone());
@@ -262,7 +263,7 @@ impl Guides {
         *guard = open_guides(&live);
         // The spreadsheets (about 20 MB) are only read by the import: don't keep them.
         let _ = std::fs::remove_dir_all(&raw);
-        progress(Progress { stage: "done", done: total, total, file: String::new() });
+        progress(Progress { stage: "done", done: total, total, file: String::new(), part: 1.0 });
         Ok(())
     }
 

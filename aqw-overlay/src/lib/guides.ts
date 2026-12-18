@@ -2,7 +2,7 @@
 // shared loader for both windows, and the small rules that join guides together.
 import { useCallback, useEffect, useState } from 'react';
 import { call, listenTo } from './host';
-import type { Progress } from './data';
+import { percentOf, type Progress } from './data';
 
 export interface Stat { name: string; stars: number }
 export interface Setup { name: string; class: string; weapon: string; helm: string; cape: string; potions: string[]; notes: string[] }
@@ -69,7 +69,7 @@ export function useGuides() {
 
   const update = useCallback(async () => {
     setError(null);
-    setProgress({ stage: 'download', done: 0, total: 2, file: '' });
+    setProgress({ stage: 'download', done: 0, total: 2, file: '', part: 0 });
     try { await guides.update(); } catch (e) { setError(String(e)); }
     setProgress(null);
     refresh();
@@ -79,7 +79,7 @@ export function useGuides() {
   const step = !progress ? '' : progress.stage === 'download'
     ? `Downloading the ${progress.file || 'guides'} (${progress.done + 1} of ${progress.total})`
     : progress.stage === 'import' ? 'Reading the guides' : 'Done';
-  return { status, classes, bosses, combos, busy, step, error, update, refresh, loadCombos };
+  return { status, classes, bosses, combos, busy, step, pct: percentOf(progress), error, update, refresh, loadCombos };
 }
 export type Guides = ReturnType<typeof useGuides>;
 

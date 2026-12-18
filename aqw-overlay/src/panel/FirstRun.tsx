@@ -27,15 +27,16 @@ export function useFirstRun(g: Guides, d: Data) {
   return { show: loaded && !seen && (!both || started), start: () => setStarted(true), done: () => setSeen(true) };
 }
 
-function Part({ icon, name, about, ready, busy, step, error, size }: {
-  icon: string; name: string; about: string; ready: boolean; busy: boolean; step: string; error: string | null; size: string;
+function Part({ icon, name, about, ready, busy, step, pct, error, size }: {
+  icon: string; name: string; about: string; ready: boolean; busy: boolean; step: string; pct: number; error: string | null; size: string;
 }) {
   const status = error ? 'Failed' : ready ? 'Done' : busy ? step || 'Downloading' : size;
   return <li><div className="r fr-part"><ItemIcon name={icon} />
     <div className="nm">
       <div className="fr-head"><b>{name}</b><span className={'kv' + (error ? ' locked' : '')}>{status}</span></div>
       <span className="line2">{error ?? about}</span>
-      <div className={'bar' + (busy && !ready ? ' going' : '')} aria-hidden="true"><i style={{ width: ready ? '100%' : busy ? '40%' : '0' }} /></div>
+      <div className="bar" role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={busy ? pct : ready ? 100 : 0}>
+        <i style={{ width: `${busy ? pct : ready ? 100 : 0}%` }} /></div>
     </div></div></li>;
 }
 
@@ -57,9 +58,9 @@ export function FirstRun({ g, d, start, done, goGear }: {
     <p className="fr-lede">Get the guides and the wiki data once. After that everything works offline.</p>
     <ul className="rows">
       <Part icon="guide" name="Class and boss guides" about="Combos, gear setups and boss mechanics, from two public Google Sheets made by AQW players."
-        ready={!!g.status?.ready} busy={g.busy} step={g.step} error={g.error} size="Not downloaded" />
+        ready={!!g.status?.ready} busy={g.busy} step={g.step} pct={g.pct} error={g.error} size="Not downloaded" />
       <Part icon="wiki" name="Wiki data" about="Items, quests, maps and where to get things, from AQWikiTools on GitHub."
-        ready={!!d.status?.ready} busy={d.busy} step={d.step} error={d.error} size="Not downloaded" />
+        ready={!!d.status?.ready} busy={d.busy} step={d.step} pct={d.pct} error={d.error} size="Not downloaded" />
     </ul>
     <label className="check"><input type="checkbox" checked={!!card} disabled={card == null}
       onChange={e => dockApi.showCard(e.target.checked).then(s => setCard(s.show_card)).catch(() => {})} />Show the boss card beside the game (combo, gear and attack timers; F8 starts a fight)</label>

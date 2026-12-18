@@ -44,9 +44,28 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
 
 /** Listen to an event from the Rust side; returns the function that stops listening. */
 export function listenTo<T>(event: string, fn: (payload: T) => void) {
-  if (!inApp) return () => {};
+  if (!inApp) {
+    // The browser preview's sample commands send their events here (dev builds only).
+    if (!import.meta.env.DEV) return () => {};
+    const on = (e: Event) => fn((e as CustomEvent<T>).detail);
+    addEventListener('mock:' + event, on);
+    return () => removeEventListener('mock:' + event, on);
+  }
   const p = listen<T>(event, e => fn(e.payload));
   return () => { p.then(un => un()); };
+}
+
+/** Browser preview only: send an event as the app would. */
+export const mockEmit = (event: string, payload: unknown) => dispatchEvent(new CustomEvent('mock:' + event, { detail: payload }));
+
+/** Browser preview only: a download's progress events, file by file, then the reading step. */
+export async function mockDownload(event: string, total: number, ms = 40) {
+  const wait = (n: number) => new Promise(r => setTimeout(r, n));
+  for (let done = 0; done < total; done++)
+    for (let part = 0; part <= 1; part += 0.1) { mockEmit(event, { stage: 'download', done, total, file: '', part }); await wait(ms); }
+  mockEmit(event, { stage: 'import', done: total, total, file: '', part: 1 });
+  await wait(600);
+  mockEmit(event, { stage: 'done', done: total, total, file: '', part: 1 });
 }
 
 // ---------------------------------------------------------------- hotkeys
