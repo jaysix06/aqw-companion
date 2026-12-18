@@ -56,7 +56,7 @@ fs.writeFileSync(path.join(stage, 'latest.json'), JSON.stringify(latest, null, 2
 
 console.log(`Publishing ${tag}…`);
 run('gh', ['release', 'create', tag, asset, asset + '.sig', path.join(stage, 'latest.json'),
-  '--repo', REPO, '--title', `AQW Companion ${version}`, '--notes', `${notes}\n\nDownload **${name}** and run it. Installed copies can update from Settings > Data > Check for updates.`]);
+  '--repo', REPO, '--title', `AQW Companion ${version}`, '--notes', `${notes}\n\nDownload **${name}** and run it. Installed copies can update from Settings > About > Check for updates.`]);
 
 fs.copyFileSync(built, path.join(ROOT, 'build', `AQW Companion_${version}_x64-setup.exe`));
 fs.rmSync(stage, { recursive: true, force: true });
